@@ -14,10 +14,17 @@ class InstallResult : BroadcastReceiver() {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit // The app restarts as the new version.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Toast.makeText(context, "Update cancelled. Nothing was changed.", Toast.LENGTH_LONG).show()
-            else -> Toast.makeText(context, "The update failed: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}", Toast.LENGTH_LONG).show()
+            PackageInstaller.STATUS_SUCCESS -> UpdateOperation.end(null) // The app restarts as the new version.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // Declined on Android's screen: the session ends, and Update can be tapped again.
+                UpdateOperation.abandon(context, "Update cancelled. Nothing was changed.")
+                Toast.makeText(context, "Update cancelled. Nothing was changed.", Toast.LENGTH_LONG).show()
+            }
+            else -> {
+                val message = "The update failed: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}. Nothing was changed."
+                UpdateOperation.abandon(context, message)
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
         }
-        context.cacheDir.resolve("update.apk").takeIf { it.exists() && intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) != PackageInstaller.STATUS_PENDING_USER_ACTION }?.delete()
     }
 }

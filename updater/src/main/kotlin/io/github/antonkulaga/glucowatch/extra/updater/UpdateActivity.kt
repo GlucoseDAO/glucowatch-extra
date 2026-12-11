@@ -42,7 +42,9 @@ class UpdateActivity : Activity() {
         action = Button(this).apply { text = "Check for updates"; setOnClickListener { next() } }
         body.addView(status); body.addView(action)
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(body) })
-        check()
+        // An update already running (this screen was turned or opened again) is shown, not started twice.
+        if (UpdateOperation.busy) { status.text = UpdateOperation.status ?: "An update is in progress…"; action.isEnabled = false }
+        else { UpdateOperation.status?.let { status.text = it; UpdateOperation.status = null }; check() }
     }
 
     private fun next() { if (release?.phoneApk() != null && GitHubUpdates.newer(this, release!!)) download() else check() }
@@ -75,22 +77,25 @@ class UpdateActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
-        if (busy) return
+        if (busy || !UpdateOperation.begin()) return
         busy = true; action.isEnabled = false
-        val file = File(cacheDir, "update.apk")
+        val file = UpdateOperation.newFile(this)
+        val context = applicationContext
         Thread {
             val problem = try {
                 fetch(r.phoneApk()!!, file)
                 Verify.problem(this, file)
             } catch (e: Exception) { "The download failed: ${e.message}" }
             if (problem != null) {
-                file.delete()
+                UpdateOperation.abandon(context, null)
                 runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ $problem. Nothing was changed."; action.text = "Check again"; release = null }
                 return@Thread
             }
-            runOnUiThread { status.text = "Checked. Android now asks you to confirm the update." }
+            UpdateOperation.status = "Checked. Android asks you to confirm the update."
+            runOnUiThread { status.text = UpdateOperation.status }
             runCatching { install(file) }.onFailure { e ->
-                runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ The update could not start: ${e.message}" }
+                UpdateOperation.abandon(context, null)
+                runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ The update could not start: ${e.message}. Nothing was changed." }
             }
         }.start()
     }
@@ -113,7 +118,11 @@ class UpdateActivity : Activity() {
                                 val n = input.read(buffer); if (n < 0) break
                                 out.write(buffer, 0, n); done += n
                                 val percent = if (total > 0) done * 100 / total else -1
-                                if (percent != shown) { shown = percent; runOnUiThread { status.text = if (percent >= 0) "Downloading… $percent %" else "Downloading… ${done / 1_000_000} MB" } }
+                                if (percent != shown) {
+                                    shown = percent
+                                    UpdateOperation.status = if (percent >= 0) "Downloading… $percent %" else "Downloading… ${done / 1_000_000} MB"
+                                    runOnUiThread { status.text = UpdateOperation.status }
+                                }
                             }
                         } }
                         if (total > 0 && into.length() != total) error("the download was cut off")
@@ -130,6 +139,7 @@ class UpdateActivity : Activity() {
         val installer = packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(packageName) }
         val id = installer.createSession(params)
+        UpdateOperation.session = id
         installer.openSession(id).use { session ->
             apk.inputStream().use { input -> session.openWrite("base.apk", 0, apk.length()).use { out -> input.copyTo(out); session.fsync(out) } }
             val done = android.app.PendingIntent.getBroadcast(this, id, Intent(this, InstallResult::class.java),

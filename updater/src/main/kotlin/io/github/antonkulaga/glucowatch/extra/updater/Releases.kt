@@ -15,6 +15,9 @@ internal data class Release(val tag: String, val version: String, val notesUrl: 
     companion object {
         const val API = "https://api.github.com/repos/GlucoseDAO/glucowatch/releases/latest"
 
+        /** The version a release tag names: `v0.1.27` (the release, tagged on the F-Droid commit) or `full-v0.1.27`. */
+        fun version(tag: String): String = tag.removePrefix("full-").removePrefix("v")
+
         /**
          * Where the latest release is read: GitHub, always, in a release build. A debuggable build may be pointed at a
          * test server by a file `files/release-api.txt` (written with `adb shell run-as`), for the emulator check of an
@@ -39,7 +42,7 @@ internal data class Release(val tag: String, val version: String, val notesUrl: 
                 val assets = (0 until list.length()).associate { i ->
                     list.getJSONObject(i).let { it.getString("name") to it.getString("browser_download_url") }
                 }
-                return Release(tag, tag.removePrefix("v"), json.optString("html_url"), assets)
+                return Release(tag, version(tag), json.optString("html_url"), assets)
             } finally { connection.disconnect() }
         }
     }
