@@ -23,6 +23,8 @@ class UpdateActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var action: Button
     private var release: Release? = null
+    private val api by lazy { Release.address(this, intent.getStringExtra("releaseApi")) }
+    private val test get() = api != Release.API
     @Volatile private var busy = false
 
     override fun onCreate(state: Bundle?) {
@@ -49,7 +51,7 @@ class UpdateActivity : Activity() {
         if (busy) return
         busy = true; status.text = "Asking GitHub for the latest release…"; action.isEnabled = false
         Thread {
-            val result = runCatching { Release.latest() }
+            val result = runCatching { Release.latest(api) }
             runOnUiThread {
                 busy = false; action.isEnabled = true
                 result.onFailure { status.text = "Could not reach GitHub: ${it.message}. Check the connection and try again."; action.text = "Check again" }
@@ -94,6 +96,7 @@ class UpdateActivity : Activity() {
     }
 
     private fun fetch(url: String, into: File) {
+        require(test || url.startsWith("https://")) { "an insecure address" }
         var address = url
         repeat(5) {
             val c = URL(address).openConnection() as HttpURLConnection
@@ -101,7 +104,7 @@ class UpdateActivity : Activity() {
             c.setRequestProperty("User-Agent", "GlucoWatch-updater")
             try {
                 when (c.responseCode) {
-                    in 300..399 -> { address = c.getHeaderField("Location") ?: error("redirect without a target"); require(address.startsWith("https://")) { "an insecure redirect" } }
+                    in 300..399 -> { address = c.getHeaderField("Location") ?: error("redirect without a target"); require(test || address.startsWith("https://")) { "an insecure redirect" } }
                     200 -> {
                         val total = c.contentLengthLong
                         c.inputStream.use { input -> into.outputStream().use { out ->

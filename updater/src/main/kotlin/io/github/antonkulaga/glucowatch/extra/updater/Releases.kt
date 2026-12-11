@@ -15,8 +15,15 @@ internal data class Release(val tag: String, val version: String, val notesUrl: 
     companion object {
         const val API = "https://api.github.com/repos/GlucoseDAO/glucowatch/releases/latest"
 
-        fun latest(): Release {
-            val connection = URL(API).openConnection() as HttpURLConnection
+        /**
+         * Where the latest release is read: GitHub, always, in a release build. A debuggable build may be pointed at a
+         * test server with the `releaseApi` extra, for the emulator check of an update; a release build ignores it.
+         */
+        fun address(context: android.content.Context, override: String?): String =
+            if (override != null && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) override else API
+
+        fun latest(api: String = API): Release {
+            val connection = URL(api).openConnection() as HttpURLConnection
             connection.connectTimeout = 15_000; connection.readTimeout = 30_000
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "GlucoWatch-updater")
