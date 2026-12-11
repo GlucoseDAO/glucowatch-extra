@@ -25,7 +25,7 @@ class GitHubUpdates : PhoneExtra {
         val context = activity.applicationContext
         Thread {
             runCatching {
-                val release = Release.latest()
+                val release = Release.latest(Release.address(context))
                 prefs.edit().putLong("checked", now).apply()
                 if (release.phoneApk() != null && newer(context, release)) notify(context, release)
             }.onFailure { android.util.Log.i("GlucoUpdates", "Update check failed: ${it.message}") }

@@ -23,7 +23,7 @@ class UpdateActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var action: Button
     private var release: Release? = null
-    private val api by lazy { Release.address(this, intent.getStringExtra("releaseApi")) }
+    private val api by lazy { Release.address(this) }
     private val test get() = api != Release.API
     @Volatile private var busy = false
 

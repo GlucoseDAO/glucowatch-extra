@@ -17,10 +17,13 @@ internal data class Release(val tag: String, val version: String, val notesUrl: 
 
         /**
          * Where the latest release is read: GitHub, always, in a release build. A debuggable build may be pointed at a
-         * test server with the `releaseApi` extra, for the emulator check of an update; a release build ignores it.
+         * test server by a file `files/release-api.txt` (written with `adb shell run-as`), for the emulator check of an
+         * update; a release build never reads it.
          */
-        fun address(context: android.content.Context, override: String?): String =
-            if (override != null && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) override else API
+        fun address(context: android.content.Context): String {
+            if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return API
+            return context.filesDir.resolve("release-api.txt").takeIf { it.isFile }?.readText()?.trim()?.ifEmpty { null } ?: API
+        }
 
         fun latest(api: String = API): Release {
             val connection = URL(api).openConnection() as HttpURLConnection
