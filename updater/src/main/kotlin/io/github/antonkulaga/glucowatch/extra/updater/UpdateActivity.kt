@@ -1,0 +1,137 @@
+package io.github.antonkulaga.glucowatch.extra.updater
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Check, download, verify, install. Android shows its own confirmation before the update replaces the app; nothing
+ * is installed without that tap. A download that fails or does not verify is deleted and nothing changes.
+ */
+class UpdateActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var action: Button
+    private var release: Release? = null
+    @Volatile private var busy = false
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val pad = (18 * resources.displayMetrics.density).toInt()
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        body.addView(TextView(this).apply { text = "Updates"; textSize = 26f; setTextColor(Color.WHITE) })
+        val installed = packageManager.getPackageInfo(packageName, 0).versionName
+        body.addView(TextView(this).apply {
+            text = "This phone runs GlucoWatch $installed, full build. Updates come from GlucoWatch's GitHub releases, " +
+                "signed with the same key; this screen checks each one before Android asks you to install it."
+            textSize = 15f; setTextColor(Color.rgb(0x9A, 0xA3, 0xA8)); setPadding(0, pad / 2, 0, pad / 2)
+        })
+        status = TextView(this).apply { textSize = 17f; setTextColor(Color.WHITE); setPadding(0, pad / 2, 0, pad / 2) }
+        action = Button(this).apply { text = "Check for updates"; setOnClickListener { next() } }
+        body.addView(status); body.addView(action)
+        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(body) })
+        check()
+    }
+
+    private fun next() { if (release?.phoneApk() != null && GitHubUpdates.newer(this, release!!)) download() else check() }
+
+    private fun check() {
+        if (busy) return
+        busy = true; status.text = "Asking GitHub for the latest release…"; action.isEnabled = false
+        Thread {
+            val result = runCatching { Release.latest() }
+            runOnUiThread {
+                busy = false; action.isEnabled = true
+                result.onFailure { status.text = "Could not reach GitHub: ${it.message}. Check the connection and try again."; action.text = "Check again" }
+                result.onSuccess { r ->
+                    release = r
+                    getSharedPreferences(GitHubUpdates.PREFS, MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).apply()
+                    when {
+                        !GitHubUpdates.newer(this, r) -> { status.text = "You have the latest version (${r.version})."; action.text = "Check again" }
+                        r.phoneApk() == null -> { status.text = "GlucoWatch ${r.version} is out, but has no full build for the phone yet."; action.text = "Check again" }
+                        else -> { status.text = "GlucoWatch ${r.version} is available."; action.text = "Update to ${r.version}" }
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun download() {
+        val r = release ?: return
+        if (!packageManager.canRequestPackageInstalls()) {
+            status.text = "Allow GlucoPhone to install updates, then come back and tap Update."
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        if (busy) return
+        busy = true; action.isEnabled = false
+        val file = File(cacheDir, "update.apk")
+        Thread {
+            val problem = try {
+                fetch(r.phoneApk()!!, file)
+                Verify.problem(this, file)
+            } catch (e: Exception) { "The download failed: ${e.message}" }
+            if (problem != null) {
+                file.delete()
+                runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ $problem. Nothing was changed."; action.text = "Check again"; release = null }
+                return@Thread
+            }
+            runOnUiThread { status.text = "Checked. Android now asks you to confirm the update." }
+            runCatching { install(file) }.onFailure { e ->
+                runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ The update could not start: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun fetch(url: String, into: File) {
+        var address = url
+        repeat(5) {
+            val c = URL(address).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 60_000
+            c.setRequestProperty("User-Agent", "GlucoWatch-updater")
+            try {
+                when (c.responseCode) {
+                    in 300..399 -> { address = c.getHeaderField("Location") ?: error("redirect without a target"); require(address.startsWith("https://")) { "an insecure redirect" } }
+                    200 -> {
+                        val total = c.contentLengthLong
+                        c.inputStream.use { input -> into.outputStream().use { out ->
+                            val buffer = ByteArray(64 * 1024); var done = 0L; var shown = -1L
+                            while (true) {
+                                val n = input.read(buffer); if (n < 0) break
+                                out.write(buffer, 0, n); done += n
+                                val percent = if (total > 0) done * 100 / total else -1
+                                if (percent != shown) { shown = percent; runOnUiThread { status.text = if (percent >= 0) "Downloading… $percent %" else "Downloading… ${done / 1_000_000} MB" } }
+                            }
+                        } }
+                        if (total > 0 && into.length() != total) error("the download was cut off")
+                        return
+                    }
+                    else -> error("GitHub answered ${c.responseCode}")
+                }
+            } finally { c.disconnect() }
+        }
+        error("too many redirects")
+    }
+
+    private fun install(apk: File) {
+        val installer = packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(packageName) }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            apk.inputStream().use { input -> session.openWrite("base.apk", 0, apk.length()).use { out -> input.copyTo(out); session.fsync(out) } }
+            val done = android.app.PendingIntent.getBroadcast(this, id, Intent(this, InstallResult::class.java),
+                android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            session.commit(done.intentSender)
+        }
+    }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only the full build carries these; the F-Droid build has no installer permission at all. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application>
+        <!-- Says which build this APK is. The APK's signature covers it, so a downloaded update proves its channel. -->
+        <meta-data android:name="io.github.antonkulaga.glucowatch.channel" android:value="full" />
+        <activity android:name="io.github.antonkulaga.glucowatch.extra.updater.UpdateActivity" android:exported="false" />
+        <receiver android:name="io.github.antonkulaga.glucowatch.extra.updater.InstallResult" android:exported="false" />
+    </application>
+</manifest>
