@@ -43,7 +43,7 @@ class GitHubUpdates : PhoneExtra {
         private const val CHANNEL = "updates"
 
         /** Whether [release] names a newer version than this app's, compared number by number (0.1.10 after 0.1.9). */
-        fun newer(context: Context, release: Release): Boolean {
+        internal fun newer(context: Context, release: Release): Boolean {
             val installed = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: return true
             return compare(release.version, installed) > 0
         }
