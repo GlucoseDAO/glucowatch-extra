@@ -26,6 +26,12 @@ class WatchUpdates : WatchExtra {
     override val label = "updates from the phone"
 
     override fun afterSync(context: Context, phone: PhoneFiles) {
+        // One transfer at a time: two syncs close together must not write the same part file.
+        if (!busy.compareAndSet(false, true)) return
+        try { check(context, phone) } finally { busy.set(false) }
+    }
+
+    private fun check(context: Context, phone: PhoneFiles) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         // One small ask riding a sync that happens anyway; the minute only stops a burst of syncs asking twice.
@@ -42,7 +48,7 @@ class WatchUpdates : WatchExtra {
         if (offered.isEmpty()) return
         val ready = offered.map { file -> fetch(context, phone, file) ?: return }
         // Every package is here and checked: only then is the set staged and offered, the watch app first, then the face.
-        ready.forEach { (file, apk) -> problem(context, apk, file)?.let { return failed(context, it) } }
+        ready.forEach { (file, apk) -> problem(context, apk, file)?.let { failed(context, it); return } }
         File(dir(context), STAGE).writeText(wanted.sorted().joinToString("\n"))
         notifyReady(context, offered.maxOf { it.versionCode })
     }
@@ -114,6 +120,7 @@ class WatchUpdates : WatchExtra {
         private const val TAG = "GlucoWatchUpdates"
 
         private const val STAGE = "staged.txt"
+        private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
         internal fun dir(context: Context) = File(context.cacheDir, "updates").apply { mkdirs() }
 
