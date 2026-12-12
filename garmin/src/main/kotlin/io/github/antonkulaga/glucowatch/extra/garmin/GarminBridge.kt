@@ -39,16 +39,17 @@ class GarminBridge : PhoneExtra {
     }
 
     companion object {
-        /** gluco-garmin's watch app (its manifest.xml). */
+        /** gluco-garmin's watch app and its data field (their manifests; gluco-garmin docs/phone-adapter.md). */
         const val APP_ID = "677e1631-f1ad-41d0-87d6-edd9d44ac1dd"
+        const val FIELD_ID = "477e5c9d-d742-40d7-badd-d3082b587505"
         private const val TAG = "GlucoGarmin"
         private const val PREFS = "extra-garmin"
 
         @Volatile private var iq: ConnectIQ? = null
         @Volatile private var ready = false
         @Volatile private var latest: ((Int) -> LinkSnapshot)? = null
-        private val app = IQApp(APP_ID)
-        private val listening = mutableSetOf<Long>()
+        private val apps = listOf(IQApp(APP_ID), IQApp(FIELD_ID))
+        private val listening = mutableSetOf<String>()
 
         private fun tethered(context: Context) =
             context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
@@ -90,14 +91,20 @@ class GarminBridge : PhoneExtra {
                 keep(context, out.state)
                 val message = out.snapshot ?: continue
                 val payload = toIq(Json.parseToJsonElement(glucowatch.core.watchlink.WatchLinkJson.encode(message)))
-                runCatching {
-                    sdk.sendMessage(device, app, payload) { _, _, status -> Log.i(TAG, "Sent to ${device.friendlyName}: $status") }
+                // The watch app and the data field each take the snapshot; one not installed answers with a failure status.
+                for (app in apps) runCatching {
+                    sdk.sendMessage(device, app, payload) { _, _, status -> Log.i(TAG, "Sent to ${device.friendlyName} ${app.applicationId}: $status") }
                 }.onFailure { Log.w(TAG, "Could not send to ${device.friendlyName}", it) }
             }
         }
 
         private fun listen(context: Context, sdk: ConnectIQ, device: IQDevice) {
-            if (!listening.add(device.deviceIdentifier)) return
+            for (app in apps) listen(context, sdk, device, app)
+        }
+
+        private fun listen(context: Context, sdk: ConnectIQ, device: IQDevice, app: IQApp) {
+            val key = "${device.deviceIdentifier}/${app.applicationId}"
+            if (!listening.add(key)) return
             runCatching {
                 sdk.registerForAppEvents(device, app) { _, _, messages, _ ->
                     messages.orEmpty().forEach { received ->
@@ -107,7 +114,7 @@ class GarminBridge : PhoneExtra {
                         if (incoming.reply) sendAll(context, force = true)
                     }
                 }
-            }.onFailure { listening.remove(device.deviceIdentifier); Log.w(TAG, "Could not listen to ${device.friendlyName}", it) }
+            }.onFailure { listening.remove(key); Log.w(TAG, "Could not listen to ${device.friendlyName}", it) }
         }
 
         /** JSON to what Connect IQ carries: maps, lists, strings, numbers and booleans. */
