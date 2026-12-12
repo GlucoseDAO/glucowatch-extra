@@ -83,24 +83,55 @@ internal object WatchInstall {
             }
             require(connected) { "The watch did not accept the connection" }
             android.util.Log.i(TAG, "Connected to $host:$port")
-            for ((label, file) in listOf("GlucoWatch ${packages.version}" to packages.app, "Face ${packages.version}" to packages.face)) {
+            for ((label, file, pkg) in listOf(Triple("GlucoWatch ${packages.version}", packages.app, WATCH_PKG), Triple("Face ${packages.version}", packages.face, FACE_PKG))) {
                 progress("$label: installing…")
-                val answer = installOne(adb, file)
+                val answer = installOne(context, adb, file, pkg)
                 android.util.Log.i(TAG, "$label: $answer")
                 require(answer.contains("Success")) { "$label was not installed: ${explain(answer)}" }
             }
             progress("Opening GlucoWatch on the watch…")
-            runCatching { adb.openStream("shell:am start -n $WATCH_PKG/.ui.MainActivity").use { it.openInputStream().readBytes() } }
+            runCatching { readAll(adb.openStream("shell:am start -n $WATCH_PKG/.ui.MainActivity")) }
         } finally {
             runCatching { adb.disconnect() }
         }
     }
 
-    /** One streamed install (`cmd package install -S`), the way `adb install` sends an APK; returns what the watch said. */
-    private fun installOne(adb: WatchAdb, apk: File): String {
+    /**
+     * One streamed install (`cmd package install -S`), the way `adb install` sends an APK. Returns what the watch said;
+     * when the watch closed the stream before its answer was read, the installed version decides.
+     */
+    private fun installOne(context: Context, adb: WatchAdb, apk: File, pkg: String): String {
         val stream = adb.openStream("exec:cmd package install -r -S ${apk.length()}")
-        stream.openOutputStream().use { out -> apk.inputStream().use { it.copyTo(out, 64 * 1024) }; out.flush() }
-        return stream.openInputStream().readBytes().toString(Charsets.UTF_8).trim().also { runCatching { stream.close() } }
+        val out = stream.openOutputStream()
+        apk.inputStream().use { it.copyTo(out, 64 * 1024) }
+        runCatching { out.flush() }
+        android.util.Log.i(TAG, "$pkg: ${apk.length()} bytes sent")
+        // A package this size installs in seconds; a watch on a slow link is given three minutes.
+        val answer = readAll(stream, 180_000)
+        android.util.Log.i(TAG, "$pkg: the watch answered '${answer.take(200)}'")
+        if ("Success" in answer || "Failure" in answer) return answer
+        val wanted = context.packageManager.getPackageArchiveInfo(apk.path, 0)?.longVersionCode
+        val listed = runCatching { readAll(adb.openStream("shell:pm list packages --show-versioncode $pkg")) }.getOrDefault("")
+        val installed = Regex("package:" + Regex.escape(pkg) + " versionCode:(\\d+)").find(listed)?.groupValues?.get(1)?.toLongOrNull()
+        return if (wanted != null && installed == wanted) "Success" else answer.ifBlank { "The watch gave no answer" }
+    }
+
+    /**
+     * What a stream sends until the watch closes it, or until [timeoutMs] passed: a close can go unseen (the library
+     * reports it as an IOException, and a watch may close before its last packet is acknowledged), so the read never
+     * waits without a limit. The stream is closed here either way.
+     */
+    private fun readAll(stream: io.github.muntashirakon.adb.AdbStream, timeoutMs: Long = 20_000): String {
+        val bytes = java.io.ByteArrayOutputStream()
+        val reader = Thread {
+            val buffer = ByteArray(8192)
+            try { while (true) { val n = stream.read(buffer, 0, buffer.size); if (n < 0) break; synchronized(bytes) { bytes.write(buffer, 0, n) } } }
+            catch (e: Exception) { /* closed, by the watch or by the limit below */ }
+        }.apply { isDaemon = true; start() }
+        reader.join(timeoutMs)
+        runCatching { stream.close() }
+        reader.join(2_000)
+        return synchronized(bytes) { bytes.toString("UTF-8") }.trim()
     }
 
     private fun explain(answer: String): String = when {

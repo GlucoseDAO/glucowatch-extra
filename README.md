@@ -12,6 +12,6 @@ app. GlucoWatch's F-Droid commit is generated from the release commit with those
 |---|---|
 | `garmin` | The phone's link to the gluco-garmin watch app over Garmin's Connect IQ Mobile SDK (closed, from Maven Central): sends the watch link's snapshot on fresh data and takes the watch's requests and acknowledgements. |
 | `watch-updater` | On the watch: takes the watch app and face the paired phone offers, checks them, and installs both in one Android session after one tap. |
-| `updater` | Checks GitHub's latest GlucoWatch release once a day and from About. It downloads the full phone APK, checks that it is the same app, newer, signed with the same key and marked as the full build, then lets Android ask the person to install it. |
+| `updater` | Checks GitHub's latest GlucoWatch release once a day and from About. It downloads the full phone APK, checks that it is the same app, newer, signed with the same key and marked as the full build, then lets Android ask the person to install it. **Install on watch** (About) puts the full watch app and the face of the phone's own release on a watch over its Wireless debugging: it pairs with the watch's six-digit code, checks both packages (right package, GlucoWatch's release key) and installs them. Its ADB client is libadb-android with spake2-java, copied unmodified (`updater/third_party/README.md`). |
 
 Apache-2.0, as GlucoWatch.
