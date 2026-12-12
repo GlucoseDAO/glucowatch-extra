@@ -81,6 +81,18 @@ class WatchInstallActivity : Activity() {
                         "(Settings › Phone). Then turn Wireless debugging off on the watch."
                     action.text = "Install again"
                 }
+                val portNeeded = result.exceptionOrNull() as? WatchInstall.PortNeeded
+                if (portNeeded != null) {
+                    // Paired, or paired before: only the connect port is missing. The used code must not be sent again.
+                    code.setText("")
+                    status.text = (if (portNeeded.paired) "✓ Paired with the watch. " else "") +
+                        "One more number: on the watch, go back to the main Wireless debugging screen and type the port shown " +
+                        "under IP address & port into the field above (it differs from the pairing port). Then tap Install."
+                    action.text = "Install"
+                    connect.requestFocus()
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(connect, 0)
+                    return@runOnUiThread
+                }
                 result.onFailure { e ->
                     android.util.Log.w("GlucoWatchInstall", "Install on watch failed", e)
                     status.text = "⚠ ${e.message ?: e.javaClass.simpleName}. Nothing else was changed on the watch."

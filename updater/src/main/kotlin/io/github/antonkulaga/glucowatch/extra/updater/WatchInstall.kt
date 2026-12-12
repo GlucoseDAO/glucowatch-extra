@@ -21,6 +21,9 @@ internal object WatchInstall {
 
     data class Packages(val version: String, val app: File, val face: File)
 
+    /** The watch's connect port was not found on the network: the person types it. [paired] when the code was just accepted. */
+    class PortNeeded(val paired: Boolean) : Exception("The watch's debugging port was not found on this network")
+
     /**
      * The release whose watch packages are installed: GitHub's release of this phone's own version. A debuggable build
      * may be pointed at a test server by `files/install-api.txt` (written with `adb shell run-as`); a release build
@@ -71,11 +74,17 @@ internal object WatchInstall {
         try {
             if (code.isNotBlank()) {
                 progress("Pairing with the watch…")
-                require(adb.pair(host, pairPort, code.trim())) { "The watch refused the pairing code" }
+                val paired = try { adb.pair(host, pairPort, code.trim()) } catch (e: Exception) {
+                    android.util.Log.w(TAG, "Pairing with $host:$pairPort failed", e)
+                    error("Pairing failed. Use the code and the port from the watch's Pair new device window while it is open: " +
+                        "that port differs from the one on the main Wireless debugging screen, and a code works once")
+                }
+                require(paired) { "The watch refused the pairing code. Open Pair new device again for a new code" }
                 android.util.Log.i(TAG, "Paired with $host:$pairPort")
             }
+            // Many networks (guest and university Wi-Fi) block the search for the port; then the person types it.
             val port = if (connectPort > 0) connectPort else findConnectPort(context, host)
-                ?: error("Could not find the watch's debugging port. Type the port shown under Wireless debugging › IP address & port")
+                ?: throw PortNeeded(paired = code.isNotBlank())
             progress("Connecting to the watch… If the watch asks to allow debugging, tap Allow.")
             adb.setTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
             val connected = try { adb.connect(host, port) } catch (e: InterruptedException) {
