@@ -52,6 +52,7 @@ internal object WatchPackages {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("installed", installed.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putLong("seen", System.currentTimeMillis()).apply()
+        android.util.Log.i("GlucoUpdates", "The watch runs $installed; kept for it: ${kept(context).map { "${it.first} ${it.second}" }}")
         return kept(context).filter { (name, code, _) -> (installed[name] ?: if (name == FACE) Long.MAX_VALUE else 0L) < code }
             .map { (name, code, file) -> LinkFile(name, code, file.length(), digest(file)) }
     }

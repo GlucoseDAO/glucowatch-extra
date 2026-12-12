@@ -32,7 +32,9 @@ class WatchUpdates : WatchExtra {
         if (now - prefs.getLong("asked", 0L) < ASK_MS) return
         prefs.edit().putLong("asked", now).apply()
         val installed = installed(context)
-        val offered = phone.files(installed).filter { it.name in PACKAGES && it.versionCode > (installed[it.name] ?: 0L) }
+        val listed = phone.files(installed)
+        val offered = listed.filter { it.name in PACKAGES && it.versionCode > (installed[it.name] ?: 0L) }
+        android.util.Log.i(TAG, "The phone offers ${listed.map { "${it.name} ${it.versionCode}" }}; this watch runs $installed")
         if (offered.isEmpty()) return
         val ready = offered.map { file -> fetch(context, phone, file) ?: return }
         // Every package is here and checked: offer them together, the watch app first, then the face.
