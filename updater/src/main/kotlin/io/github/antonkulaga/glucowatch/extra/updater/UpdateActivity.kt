@@ -44,7 +44,8 @@ class UpdateActivity : Activity() {
         // Clear of the status bar, as the app's own screens are.
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; addView(body) })
         // An update already running (this screen was turned or opened again) is shown, not started twice.
-        if (UpdateOperation.busy) { status.text = UpdateOperation.status ?: "An update is in progress…"; action.isEnabled = false }
+        if (UpdateOperation.busy && UpdateOperation.pendingPhone != null) waitForWatch()
+        else if (UpdateOperation.busy) { status.text = UpdateOperation.status ?: "An update is in progress…"; action.isEnabled = false }
         else { UpdateOperation.status?.let { status.text = it; UpdateOperation.status = null }; check() }
     }
 
@@ -85,20 +86,62 @@ class UpdateActivity : Activity() {
         Thread {
             val problem = try {
                 fetch(r.phoneApk()!!, file)
-                Verify.problem(this, file)
+                Verify.problem(this, file) ?: run {
+                    // The watch packages of the same release, checked and kept for the paired watch to take first.
+                    val code = packageManager.getPackageArchiveInfo(file.path, 0)!!.longVersionCode
+                    WatchPackages.assets(r).entries.firstNotNullOfOrNull { (name, url) ->
+                        if (url == null) null else {
+                            val part = File(cacheDir, "watch-$name.apk")
+                            fetch(url, part)
+                            WatchPackages.keep(context, name, part, code).also { part.delete() }
+                        }
+                    }
+                }
             } catch (e: Exception) { "The download failed: ${e.message}" }
             if (problem != null) {
                 UpdateOperation.abandon(context, null)
                 runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ $problem. Nothing was changed."; action.text = "Check again"; release = null }
                 return@Thread
             }
-            UpdateOperation.status = "Checked. Android asks you to confirm the update."
-            runOnUiThread { status.text = UpdateOperation.status }
+            UpdateOperation.pendingPhone = file
+            // A watch that runs the full build takes its packages first; the phone updates last, so the two never
+            // run different versions for longer than the watch's confirmation takes.
+            if (WatchPackages.watchState(context) != null && !WatchPackages.watchCaughtUp(context)) { runOnUiThread { waitForWatch() }; return@Thread }
+            installPhone(file)
+        }.start()
+    }
+
+    private val poll = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun waitForWatch() {
+        val file = UpdateOperation.pendingPhone ?: return
+        UpdateOperation.status = "Step 1 of 2: your watch. It gets the update the next time it syncs with this phone, " +
+            "within minutes. On the watch, tap Install update. Then this phone updates."
+        status.text = UpdateOperation.status
+        action.isEnabled = true; action.text = "Update the phone now, without the watch"
+        action.setOnClickListener { poll.removeCallbacksAndMessages(null); Thread { installPhone(file) }.start() }
+        poll.removeCallbacksAndMessages(null)
+        poll.postDelayed(object : Runnable {
+            override fun run() {
+                if (isFinishing || UpdateOperation.pendingPhone == null) return
+                if (WatchPackages.watchCaughtUp(this@UpdateActivity)) { action.isEnabled = false; Thread { installPhone(file) }.start() }
+                else poll.postDelayed(this, 5_000)
+            }
+        }, 5_000)
+    }
+
+    override fun onDestroy() { poll.removeCallbacksAndMessages(null); super.onDestroy() }
+
+    private fun installPhone(file: File) {
+        val context = applicationContext
+        UpdateOperation.status = "Step 2 of 2: this phone. Android asks you to confirm the update."
+        runOnUiThread { status.text = UpdateOperation.status }
+        run {
             runCatching { install(file) }.onFailure { e ->
                 UpdateOperation.abandon(context, null)
                 runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ The update could not start: ${e.message}. Nothing was changed." }
             }
-        }.start()
+        }
     }
 
     private fun fetch(url: String, into: File) {

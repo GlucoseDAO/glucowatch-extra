@@ -14,10 +14,12 @@ internal object UpdateOperation {
     /** What the update screen shows when it is opened again while an update runs, or after one ended. */
     @Volatile var status: String? = null
     @Volatile var session: Int = -1
+    /** The checked phone update, waiting for the watch to take its packages first. */
+    @Volatile var pendingPhone: java.io.File? = null
 
     fun begin(): Boolean = running.compareAndSet(false, true)
 
-    fun end(message: String?) { status = message; session = -1; running.set(false) }
+    fun end(message: String?) { status = message; session = -1; pendingPhone = null; running.set(false) }
 
     val busy get() = running.get()
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only the full watch app carries this; the F-Droid build has no installer permission. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <!-- The full build's mark, covered by the APK's signature: the phone offers only a watch app that carries it. -->
+        <meta-data android:name="io.github.antonkulaga.glucowatch.channel" android:value="full" />
+        <activity android:name="io.github.antonkulaga.glucowatch.extra.watchupdater.WatchUpdateActivity" android:exported="false" />
+        <receiver android:name="io.github.antonkulaga.glucowatch.extra.watchupdater.WatchInstallResult" android:exported="false" />
+    </application>
+</manifest>

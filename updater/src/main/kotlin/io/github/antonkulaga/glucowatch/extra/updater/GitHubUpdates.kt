@@ -32,6 +32,11 @@ class GitHubUpdates : PhoneExtra {
         }.start()
     }
 
+    override fun linkFiles(context: Context, installed: Map<String, Long>) = WatchPackages.offer(context, installed)
+
+    override fun linkFileChunk(context: Context, name: String, versionCode: Long, offset: Long, length: Int) =
+        WatchPackages.chunk(context, name, versionCode, offset, length)
+
     override fun aboutEntries(activity: Activity) = listOf(
         PhoneExtra.Entry("Check for updates", "Look for a newer full build on GitHub and install it.") {
             it.startActivity(Intent(it, UpdateActivity::class.java))

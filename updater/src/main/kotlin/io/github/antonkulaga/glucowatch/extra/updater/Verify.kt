@@ -27,6 +27,8 @@ internal object Verify {
         }
     }
 
+    fun signers(info: PackageInfo): Set<String> = certificates(info)
+
     private fun certificates(info: PackageInfo): Set<String> {
         val signing = info.signingInfo ?: return emptySet()
         val chain = if (signing.hasMultipleSigners()) signing.apkContentsSigners else signing.signingCertificateHistory
