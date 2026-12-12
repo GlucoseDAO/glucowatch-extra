@@ -55,8 +55,16 @@ class GarminBridge : PhoneExtra {
             context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
                 context.filesDir.resolve("garmin-tethered").isFile
 
-        @Synchronized
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+        /** Connect IQ makes Handlers when it starts, so it starts on the main thread whatever thread asks. */
         private fun start(context: Context) {
+            if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { main.post { start(context) }; return }
+            startOnMain(context)
+        }
+
+        @Synchronized
+        private fun startOnMain(context: Context) {
             if (iq != null) return
             val type = if (tethered(context)) ConnectIQ.IQConnectType.TETHERED else ConnectIQ.IQConnectType.WIRELESS
             val sdk = ConnectIQ.getInstance(context, type)
