@@ -28,9 +28,9 @@ class WatchInstallActivity : Activity() {
     private val grey = Color.rgb(0x9A, 0xA3, 0xA8)
 
     /** A yes to removing one package from one watch, asked for after the watch refused it; used once. */
-    private data class Removal(val host: String, val port: String, val pkg: String)
+    private data class Removal(val host: String, val port: Int, val pkg: String)
     private var offered: Removal? = null
-    /** True while this screen itself empties the code field, which is no edit by the person. */
+    /** True while this screen itself writes a field, which is no edit by the person. */
     private var settingCode = false
 
     override fun onCreate(state: Bundle?) {
@@ -87,12 +87,13 @@ class WatchInstallActivity : Activity() {
         if (host.isEmpty()) { status.text = "Type the watch's address, as the watch shows it."; return }
         if (pin.isNotEmpty() && (pin.length != 6 || pairPort == 0)) { status.text = "Type the six-digit code and the address with its port (after the colon)."; return }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).apply()
-        // The yes is used by this one run, whatever comes of it.
-        val replace = offered?.takeIf { it.host == host && it.port == connect.text.toString().trim() }?.let { setOf(it.pkg) }.orEmpty()
-        offered = null
-        busy = true; action.isEnabled = false
-        val context = applicationContext
         val connectPort = connect.text.toString().trim().toIntOrNull() ?: 0
+        // The yes is for the watch that refused the package: the same address and the port that run was connected to,
+        // typed out (never looked up again), and no new pairing. It is used by this one run, whatever comes of it.
+        val replace = offered?.takeIf { it.host == host && it.port == connectPort && connectPort > 0 && pin.isEmpty() }?.let { setOf(it.pkg) }.orEmpty()
+        offered = null
+        setBusy(true)
+        val context = applicationContext
         Thread {
             val shown = { line: String -> runOnUiThread { status.text = line } }
             // A code works once: it leaves its field as soon as the watch has accepted it, whatever happens next.
@@ -101,11 +102,17 @@ class WatchInstallActivity : Activity() {
                 val packages = WatchInstall.download(context, shown)
                 WatchInstall.install(context, packages, host, pairPort, pin, connectPort, replace, paired, shown)
             }
-            runOnUiThread { busy = false; action.isEnabled = true; show(host, result) }
+            runOnUiThread { setBusy(false); show(result) }
         }.start()
     }
 
-    private fun show(host: String, result: Result<List<String>>) {
+    /** While a request runs nothing it was started with can be edited: what comes back is about exactly those values. */
+    private fun setBusy(now: Boolean) {
+        busy = now
+        listOf(action, code, address, connect).forEach { it.isEnabled = !now }
+    }
+
+    private fun show(result: Result<List<String>>) {
         val error = result.exceptionOrNull()
         when (error) {
             null -> {
@@ -123,7 +130,10 @@ class WatchInstallActivity : Activity() {
             }
             is WatchInstall.OtherKey -> {
                 val face = error.pkg == WatchInstall.FACE_PKG
-                offered = Removal(host, connect.text.toString().trim(), error.pkg)
+                // The port this run was connected to goes into its field, so the retry uses that one and no lookup.
+                settingCode = true; address.setText(address.text.toString().trim().let { t -> if (t.substringBeforeLast(':', t).trim() == error.host) t else error.host })
+                connect.setText(error.port.toString()); settingCode = false
+                offered = Removal(error.host, error.port, error.pkg)
                 status.text = (error.results + "⚠ ${error.label}: not installed").joinToString("\n") + "\n\n" +
                     (if (face) "The watch has a GlucoWatch face signed with another key (a development build or one from another " +
                         "source), and Android will not update it. Tap the button above to remove that face and install this one. A face holds " +

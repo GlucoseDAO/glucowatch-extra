@@ -74,8 +74,11 @@ internal object WatchInstall {
         return null
     }
 
-    /** A package the watch has under another signing key: replacing it needs the person's yes, for this package only. */
-    class OtherKey(val pkg: String, val label: String, val results: List<String>) :
+    /**
+     * A package the watch has under another signing key: replacing it needs the person's yes, for this package only, on
+     * the watch that refused it, which is the [host] and [port] this run was really connected to.
+     */
+    class OtherKey(val pkg: String, val label: String, val results: List<String>, val host: String, val port: Int) :
         Exception("$label: the watch has this package signed with another key")
 
     /** Something failed after zero or more packages were dealt with; [results] says what is on the watch now. */
@@ -129,7 +132,7 @@ internal object WatchInstall {
                 var replaced = false
                 if (OTHER_KEY in answer) {
                     // Android never updates across signing keys. Nothing is removed without the person's yes for this package.
-                    if (pkg !in replace) throw OtherKey(pkg, label, results.toList())
+                    if (pkg !in replace) throw OtherKey(pkg, label, results.toList(), host, port)
                     progress("$label: removing the one signed with another key…")
                     val removed = runCatching { readAll(adb.openStream("shell:pm uninstall $pkg"), 60_000) }.getOrDefault("")
                     android.util.Log.i(TAG, "$label: removal answered '${removed.take(200)}'")
