@@ -97,6 +97,8 @@ internal object WatchPackages {
         return kept(context).all { (name, code, _) -> (installed[name] ?: if (name == FACE) Long.MAX_VALUE else 0L) >= code }
     }
 
+    fun describe(context: Context) = "watch state ${watchState(context)}, kept ${kept(context).map { "${it.first} ${it.second}" }}, caught up ${watchCaughtUp(context)}"
+
     private fun kept(context: Context) = dir(context).listFiles { f -> f.name.endsWith(".apk") }.orEmpty().mapNotNull { f ->
         val name = f.name.removeSuffix(".apk").substringBeforeLast('-')
         val code = f.name.removeSuffix(".apk").substringAfterLast('-').toLongOrNull() ?: return@mapNotNull null

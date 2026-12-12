@@ -105,6 +105,7 @@ class UpdateActivity : Activity() {
                 return@Thread
             }
             UpdateOperation.pendingPhone = file
+            android.util.Log.i("GlucoUpdates", "The phone update is checked; ${WatchPackages.describe(context)}")
             // A watch that runs the full build takes its packages first; the phone updates last, so the two never
             // run different versions for longer than the watch's confirmation takes.
             if (WatchPackages.watchState(context) != null && !WatchPackages.watchCaughtUp(context)) { runOnUiThread { waitForWatch() }; return@Thread }
