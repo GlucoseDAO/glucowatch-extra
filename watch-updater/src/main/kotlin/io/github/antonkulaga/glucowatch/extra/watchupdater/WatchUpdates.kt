@@ -35,10 +35,15 @@ class WatchUpdates : WatchExtra {
         val listed = phone.files(installed)
         val offered = listed.filter { it.name in PACKAGES && it.versionCode > (installed[it.name] ?: 0L) }
         android.util.Log.i(TAG, "The phone offers ${listed.map { "${it.name} ${it.versionCode}" }}; this watch runs $installed")
+        val wanted = offered.map { "${it.name}-${it.versionCode}" }.toSet()
+        // A staged set that is not exactly this offer is withdrawn first, and anything not part of the offer goes.
+        if (staged(context) != wanted) clearStage(context)
+        dir(context).listFiles().orEmpty().filter { f -> f.name != STAGE && f.name.substringBeforeLast('.') !in wanted }.forEach { it.delete() }
         if (offered.isEmpty()) return
         val ready = offered.map { file -> fetch(context, phone, file) ?: return }
-        // Every package is here and checked: offer them together, the watch app first, then the face.
-        ready.mapNotNull { file -> problem(context, file.second, file.first)?.let { return@afterSync failed(context, it) } }
+        // Every package is here and checked: only then is the set staged and offered, the watch app first, then the face.
+        ready.forEach { (file, apk) -> problem(context, apk, file)?.let { return failed(context, it) } }
+        File(dir(context), STAGE).writeText(wanted.sorted().joinToString("\n"))
         notifyReady(context, offered.maxOf { it.versionCode })
     }
 
@@ -54,7 +59,6 @@ class WatchUpdates : WatchExtra {
         val part = File(dir(context), "${file.name}-${file.versionCode}.part")
         if (part.length() > file.size) part.delete()
         return try {
-            part.outputStream().let { it.close() }
             java.io.FileOutputStream(part, true).use { out ->
                 var offset = part.length()
                 while (offset < file.size) {
@@ -109,11 +113,40 @@ class WatchUpdates : WatchExtra {
         internal const val NOTIFICATION = 51
         private const val TAG = "GlucoWatchUpdates"
 
+        private const val STAGE = "staged.txt"
+
         internal fun dir(context: Context) = File(context.cacheDir, "updates").apply { mkdirs() }
 
-        /** The checked packages waiting to be installed, the watch app before the face. */
-        internal fun ready(context: Context): List<File> = dir(context).listFiles { f -> f.name.endsWith(".apk") }.orEmpty()
-            .sortedBy { if (it.name.startsWith("$FACE-")) 1 else 0 }
+        /** The staged set ("package-versionCode" each), written only once every package of one offer passed its checks. */
+        private fun staged(context: Context): Set<String> =
+            File(dir(context), STAGE).takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }?.toSet().orEmpty()
+
+        internal fun clearStage(context: Context) {
+            File(dir(context), STAGE).delete()
+            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        }
+
+        /**
+         * The staged packages, the watch app before the face; empty unless every package of the staged set is here,
+         * still newer than what is installed, and still passes its checks. Read again at the tap.
+         */
+        internal fun ready(context: Context): List<File> {
+            val set = staged(context)
+            if (set.isEmpty()) return emptyList()
+            val files = set.map { File(dir(context), "$it.apk") }
+            val pm = context.packageManager
+            val ok = files.all { f ->
+                val name = f.name.removeSuffix(".apk").substringBeforeLast('-')
+                val code = f.name.removeSuffix(".apk").substringAfterLast('-').toLongOrNull() ?: return@all false
+                val installed = runCatching { pm.getPackageInfo(name, 0).longVersionCode }.getOrDefault(0L)
+                val info = if (f.isFile) pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES) else null
+                val own = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                info != null && info.packageName == name && info.longVersionCode == code && code > installed &&
+                    signers(info).isNotEmpty() && signers(info) == signers(own)
+            }
+            if (!ok) { clearStage(context); return emptyList() }
+            return files.sortedBy { if (it.name.startsWith("$FACE-")) 1 else 0 }
+        }
 
         internal fun signers(info: PackageInfo): Set<String> {
             val signing = info.signingInfo ?: return emptySet()

@@ -14,7 +14,7 @@ class WatchInstallResult : BroadcastReceiver() {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PackageInstaller.STATUS_SUCCESS -> WatchUpdates.dir(context).listFiles()?.forEach { it.delete() }
+            PackageInstaller.STATUS_SUCCESS -> { WatchUpdates.clearStage(context); WatchUpdates.dir(context).listFiles()?.forEach { it.delete() } }
             PackageInstaller.STATUS_FAILURE_ABORTED -> Toast.makeText(context, "Update cancelled. It is offered again at the next sync.", Toast.LENGTH_LONG).show()
             else -> Toast.makeText(context, "The update failed: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}", Toast.LENGTH_LONG).show()
         }
