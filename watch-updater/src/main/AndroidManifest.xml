@@ -5,7 +5,8 @@
     <application>
         <!-- The full build's mark, covered by the APK's signature: the phone offers only a watch app that carries it. -->
         <meta-data android:name="io.github.antonkulaga.glucowatch.channel" android:value="full" />
-        <activity android:name="io.github.antonkulaga.glucowatch.extra.watchupdater.WatchUpdateActivity" android:exported="false" />
+        <!-- Opened from its notification; also by callers holding INSTALL_PACKAGES (the shell, for the emulator check), never by other apps. -->
+        <activity android:name="io.github.antonkulaga.glucowatch.extra.watchupdater.WatchUpdateActivity" android:exported="true" android:permission="android.permission.INSTALL_PACKAGES" />
         <receiver android:name="io.github.antonkulaga.glucowatch.extra.watchupdater.WatchInstallResult" android:exported="false" />
     </application>
 </manifest>
