@@ -19,6 +19,20 @@ internal object WatchPackages {
     private const val PREFS = "extra-watch-packages"
 
     private fun dir(context: Context) = File(context.filesDir, "watch-packages").apply { mkdirs() }
+    private fun incoming(context: Context) = File(context.filesDir, "watch-packages-new")
+
+    /** Starts keeping a release: packages go to a side folder until [publish] makes the whole set the offer at once. */
+    fun begin(context: Context) { incoming(context).deleteRecursively(); incoming(context).mkdirs() }
+
+    /** The release's packages all passed: they replace the previous offer together, never one by one. */
+    fun publish(context: Context) {
+        val next = incoming(context)
+        if (!next.isDirectory) return
+        dir(context).deleteRecursively()
+        if (!next.renameTo(dir(context))) { dir(context).mkdirs(); next.listFiles()?.forEach { it.copyTo(File(dir(context), it.name), true) }; next.deleteRecursively() }
+    }
+
+    fun discard(context: Context) { incoming(context).deleteRecursively() }
 
     /** The release assets of the watch packages for [version], by package. */
     fun assets(release: Release): Map<String, String?> = mapOf(
@@ -39,9 +53,7 @@ internal object WatchPackages {
             name == APP && info.applicationInfo?.metaData?.getString(io.github.antonkulaga.glucowatch.extras.PhoneExtras.CHANNEL_META) != "full" ->
                 "The watch app download is not the full build"
             else -> {
-                val target = File(dir(context), "$name-$versionCode.apk")
-                apk.copyTo(target, overwrite = true); apk.delete()
-                dir(context).listFiles { f -> f.name.startsWith("$name-") && f != target }?.forEach { it.delete() }
+                apk.copyTo(File(incoming(context).apply { mkdirs() }, "$name-$versionCode.apk"), overwrite = true); apk.delete()
                 null
             }
         }
@@ -53,7 +65,9 @@ internal object WatchPackages {
             .putString("installed", installed.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putLong("seen", System.currentTimeMillis()).apply()
         android.util.Log.i("GlucoUpdates", "The watch runs $installed; kept for it: ${kept(context).map { "${it.first} ${it.second}" }}")
-        return kept(context).filter { (name, code, _) -> (installed[name] ?: if (name == FACE) Long.MAX_VALUE else 0L) < code }
+        // One release only: the newest version code among what is kept (publish keeps no other, but be strict).
+        val newest = kept(context).maxOfOrNull { it.second } ?: return emptyList()
+        return kept(context).filter { it.second == newest }.filter { (name, code, _) -> (installed[name] ?: if (name == FACE) Long.MAX_VALUE else 0L) < code }
             .map { (name, code, file) -> LinkFile(name, code, file.length(), digest(file)) }
     }
 

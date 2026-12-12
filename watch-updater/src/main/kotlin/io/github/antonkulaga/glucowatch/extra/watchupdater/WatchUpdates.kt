@@ -39,6 +39,8 @@ class WatchUpdates : WatchExtra {
         prefs.edit().putLong("asked", now).apply()
         val installed = installed(context)
         val listed = phone.files(installed)
+        // One release at a time: an offer mixing version codes is not taken (the phone publishes a release whole).
+        if (listed.map { it.versionCode }.distinct().size > 1) { android.util.Log.w(TAG, "The phone offers mixed versions; not taken"); clearStage(context); return }
         val offered = listed.filter { it.name in PACKAGES && it.versionCode > (installed[it.name] ?: 0L) }
         android.util.Log.i(TAG, "The phone offers ${listed.map { "${it.name} ${it.versionCode}" }}; this watch runs $installed")
         val wanted = offered.map { "${it.name}-${it.versionCode}" }.toSet()

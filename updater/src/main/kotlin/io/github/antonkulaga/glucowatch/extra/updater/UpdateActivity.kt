@@ -89,13 +89,14 @@ class UpdateActivity : Activity() {
                 Verify.problem(this, file) ?: run {
                     // The watch packages of the same release, checked and kept for the paired watch to take first.
                     val code = packageManager.getPackageArchiveInfo(file.path, 0)!!.longVersionCode
+                    WatchPackages.begin(context)
                     WatchPackages.assets(r).entries.firstNotNullOfOrNull { (name, url) ->
                         if (url == null) null else {
                             val part = File(cacheDir, "watch-$name.apk")
                             fetch(url, part)
                             WatchPackages.keep(context, name, part, code).also { part.delete() }
                         }
-                    }
+                    }.also { if (it == null) WatchPackages.publish(context) else WatchPackages.discard(context) }
                 }
             } catch (e: Exception) { "The download failed: ${e.message}" }
             if (problem != null) {
@@ -130,6 +131,17 @@ class UpdateActivity : Activity() {
         }, 5_000)
     }
 
+    /** Android's own dialog may have been cancelled meanwhile (InstallResult ended the operation): Update works again. */
+    override fun onResume() {
+        super.onResume()
+        if (busy && !UpdateOperation.busy) {
+            busy = false; poll.removeCallbacksAndMessages(null)
+            action.isEnabled = true; action.text = "Check again"; release = null
+            action.setOnClickListener { next() }
+            status.text = UpdateOperation.status ?: "Nothing was changed."
+        }
+    }
+
     override fun onDestroy() { poll.removeCallbacksAndMessages(null); super.onDestroy() }
 
     private fun installPhone(file: File) {
@@ -139,7 +151,7 @@ class UpdateActivity : Activity() {
         run {
             runCatching { install(file) }.onFailure { e ->
                 UpdateOperation.abandon(context, null)
-                runOnUiThread { busy = false; action.isEnabled = true; status.text = "⚠ The update could not start: ${e.message}. Nothing was changed." }
+                runOnUiThread { busy = false; action.isEnabled = true; action.text = "Check again"; release = null; action.setOnClickListener { next() }; status.text = "⚠ The update could not start: ${e.message}. Nothing was changed." }
             }
         }
     }
