@@ -28,7 +28,7 @@ class WatchUpdates : WatchExtra {
     override fun afterSync(context: Context, phone: PhoneFiles) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        // The phone learns what the watch runs on every ask; a few minutes apart is enough, and costs nothing else.
+        // One small ask riding a sync that happens anyway; the minute only stops a burst of syncs asking twice.
         if (now - prefs.getLong("asked", 0L) < ASK_MS) return
         prefs.edit().putLong("asked", now).apply()
         val installed = installed(context)
@@ -104,7 +104,7 @@ class WatchUpdates : WatchExtra {
         const val FACE = "io.github.antonkulaga.glucowatch.watchface"
         val PACKAGES = listOf(APP, FACE)
         private const val PREFS = "extra-watch-updates"
-        private const val ASK_MS = 4 * 60_000L
+        private const val ASK_MS = 60_000L
         private const val CHANNEL = "updates"
         internal const val NOTIFICATION = 51
         private const val TAG = "GlucoWatchUpdates"
