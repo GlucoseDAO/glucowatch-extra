@@ -35,7 +35,12 @@ class GarminBridge : PhoneExtra {
     override fun onFreshData(context: Context, snapshot: (Int) -> LinkSnapshot) {
         latest = snapshot
         start(context.applicationContext)
-        if (ready) sendAll(context.applicationContext, force = false)
+        // A watch shows one reading every few minutes: fresh data is passed on at most once per FRESH_FLOOR_MS,
+        // however often the phone refreshes.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastFresh < FRESH_FLOOR_MS) return
+        lastFresh = now
+        if (ready) sendAll(context.applicationContext, force = false, why = "fresh data")
     }
 
     companion object {
@@ -50,6 +55,12 @@ class GarminBridge : PhoneExtra {
         @Volatile private var latest: ((Int) -> LinkSnapshot)? = null
         private val apps = listOf(IQApp(APP_ID), IQApp(FIELD_ID))
         private val listening = mutableSetOf<String>()
+        private const val REPLY_FLOOR_MS = 5_000L
+        private const val FRESH_FLOOR_MS = 10_000L
+        @Volatile private var lastFresh = -FRESH_FLOOR_MS
+        @Volatile private var lastForced = -REPLY_FLOOR_MS
+        @Volatile private var arrived = 0L
+        @Volatile private var calls = 0L
 
         private fun tethered(context: Context) =
             context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
@@ -71,7 +82,7 @@ class GarminBridge : PhoneExtra {
             iq = sdk
             runCatching {
                 sdk.initialize(context, false, object : ConnectIQ.ConnectIQListener {
-                    override fun onSdkReady() { ready = true; Log.i(TAG, "Connect IQ ready ($type)"); sendAll(context, force = true) }
+                    override fun onSdkReady() { ready = true; Log.i(TAG, "Connect IQ ready ($type)"); watchDevices(context, sdk); sendAll(context, force = true, why = "ready") }
                     override fun onInitializeError(status: ConnectIQ.IQSdkErrorStatus?) { Log.w(TAG, "Connect IQ did not start: $status"); iq = null }
                     override fun onSdkShutDown() { ready = false }
                 })
@@ -84,12 +95,20 @@ class GarminBridge : PhoneExtra {
         private fun keep(context: Context, state: PhoneWatchState) =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("state", PhoneWatchSession.encode(state)).apply()
 
+        /** Connect IQ calls back on the main thread; building a snapshot and sending are network and disk work. */
+        private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "garmin-bridge").apply { isDaemon = true } }
+
+        private fun sendAll(context: Context, force: Boolean, why: String) =
+            worker.execute { runCatching { sendNow(context, force, why) }.onFailure { Log.w(TAG, "Sending failed ($why)", it) } }
+
         /** Sends the latest snapshot to every connected watch with the app, and listens to each for its messages. */
         @Synchronized
-        private fun sendAll(context: Context, force: Boolean) {
+        private fun sendNow(context: Context, force: Boolean, why: String) {
             val sdk = iq ?: return
             val provider = latest ?: return
             val devices = runCatching { sdk.connectedDevices.orEmpty() }.getOrDefault(emptyList())
+            calls++
+            if (calls <= 5 || calls % 200 == 0L) Log.i(TAG, "Send #$calls ($why, force=$force): ${devices.size} devices, from ${Thread.currentThread().name}")
             for (device in devices) {
                 listen(context, sdk, device)
                 val state = state(context)
@@ -106,6 +125,24 @@ class GarminBridge : PhoneExtra {
             }
         }
 
+        /**
+         * Listens to every watch Garmin Connect knows from the start, so a watch's first request is heard even before
+         * the phone has sent it anything, and sends the snapshot when a watch connects.
+         */
+        private fun watchDevices(context: Context, sdk: ConnectIQ) {
+            val known = runCatching { sdk.knownDevices.orEmpty() }.getOrDefault(emptyList())
+            Log.i(TAG, "Known watches: ${known.map { it.friendlyName }}")
+            for (device in known) {
+                listen(context, sdk, device)
+                runCatching {
+                    sdk.registerForDeviceEvents(device) { changed, status ->
+                        Log.i(TAG, "${changed.friendlyName}: $status")
+                        if (status == IQDevice.IQDeviceStatus.CONNECTED) { listen(context, sdk, changed); sendAll(context, force = true, why = "connected") }
+                    }
+                }.onFailure { Log.w(TAG, "Could not watch ${device.friendlyName}", it) }
+            }
+        }
+
         private fun listen(context: Context, sdk: ConnectIQ, device: IQDevice) {
             for (app in apps) listen(context, sdk, device, app)
         }
@@ -115,11 +152,23 @@ class GarminBridge : PhoneExtra {
             if (!listening.add(key)) return
             runCatching {
                 sdk.registerForAppEvents(device, app) { _, _, messages, _ ->
-                    messages.orEmpty().forEach { received ->
+                    Log.i(TAG, "From ${device.friendlyName}, app ${app.applicationId}: ${messages?.size} message(s)")
+                    messages.orEmpty().forEach { received -> runCatching {
                         val text = fromIq(received).toString()
-                        val incoming = PhoneWatchSession.receive(state(context), text)
+                        val before = state(context)
+                        val incoming = PhoneWatchSession.receive(before, text)
                         keep(context, incoming.state)
-                        if (incoming.reply) sendAll(context, force = true)
+                        // A watch asks at most once a minute. Whatever arrives faster (a simulator or a phone app
+                        // that delivers one message to both listeners, a watch that repeats itself) gets one forced
+                        // answer per REPLY_FLOOR_MS; in between, the phone sends only when its data changed.
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val news = incoming.state != before
+                        val force = incoming.reply && (news || now - lastForced >= REPLY_FLOOR_MS)
+                        arrived++
+                        if (force || arrived % 100 == 1L) Log.i(TAG, "From ${device.friendlyName} (${text.length} chars, message $arrived): " +
+                            Regex("\"type\"\\s*:\\s*\"([a-z_]+)\"").find(text)?.groupValues?.get(1) + if (force) ", answered" else ", not answered again")
+                        if (force) { lastForced = now; sendAll(context, force = true, why = "reply") }
+                    }.onFailure { Log.w(TAG, "A message from ${device.friendlyName} could not be read: ${received?.javaClass?.name} $received", it) }
                     }
                 }
             }.onFailure { listening.remove(key); Log.w(TAG, "Could not listen to ${device.friendlyName}", it) }
