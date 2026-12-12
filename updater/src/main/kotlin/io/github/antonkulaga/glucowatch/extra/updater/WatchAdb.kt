@@ -15,7 +15,6 @@ import org.bouncycastle.asn1.x509.Time
 import org.bouncycastle.asn1.x509.V3TBSCertificateGenerator
 import java.security.Signature
 import java.io.File
-import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
@@ -38,31 +37,65 @@ internal class WatchAdb private constructor(private val key: PrivateKey, private
     override fun getDeviceName(): String = "GlucoPhone"
 
     companion object {
-        /** A fresh client with this phone's ADB key. Call disconnect(), never close(): close() destroys the key. */
+        /**
+         * A fresh client with this phone's ADB key. Call disconnect(), never close(): close() destroys the key.
+         * The key and its certificate live in one file, written whole or not at all and kept out of backups (a watch
+         * trusts whoever holds it). One that does not match itself is replaced, and the watch then needs pairing again.
+         */
+        @Synchronized
         fun open(context: Context): WatchAdb {
-            val dir = File(context.filesDir, "watch-adb").apply { mkdirs() }
-            val keyFile = File(dir, "key.pk8"); val certFile = File(dir, "cert.der")
-            if (!keyFile.isFile || !certFile.isFile) {
-                val generator = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }
-                val pair = generator.generateKeyPair()
-                // A self-signed certificate, which is all ADB asks of a client: built with bcprov alone.
-                val name = X500Name("CN=GlucoPhone")
-                val now = System.currentTimeMillis()
-                val algorithm = AlgorithmIdentifier(PKCSObjectIdentifiers.sha256WithRSAEncryption, DERNull.INSTANCE)
-                val tbs = V3TBSCertificateGenerator().apply {
-                    setSerialNumber(ASN1Integer(now)); setSignature(algorithm); setIssuer(name); setSubject(name)
-                    setStartDate(Time(Date(now - 86_400_000L))); setEndDate(Time(Date(now + 30L * 365 * 86_400_000L)))
-                    setSubjectPublicKeyInfo(SubjectPublicKeyInfo.getInstance(pair.public.encoded))
-                }.generateTBSCertificate()
-                val signature = Signature.getInstance("SHA256withRSA").run { initSign(pair.private); update(tbs.encoded); sign() }
-                val der = DERSequence(ASN1EncodableVector().apply { add(tbs); add(algorithm); add(DERBitString(signature)) }).encoded
-                val signed = CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream())
-                certFile.writeBytes(signed.encoded)
-                keyFile.writeBytes(pair.private.encoded)
+            val dir = File(context.noBackupFilesDir, "watch-adb").apply { mkdirs() }
+            val identity = File(dir, "identity.bin")
+            read(identity)?.let { return it }
+            // Before 0.1.33 the two halves were separate files under files/: taken over once, when they match.
+            val old = File(context.filesDir, "watch-adb")
+            val taken = runCatching { build(File(old, "key.pk8").readBytes(), File(old, "cert.der").readBytes()) }.getOrNull()
+            val (key, cert) = taken?.let { File(old, "key.pk8").readBytes() to File(old, "cert.der").readBytes() } ?: generate()
+            val temp = File(dir, "identity.tmp")
+            java.io.DataOutputStream(temp.outputStream()).use { out ->
+                out.writeInt(key.size); out.write(key); out.writeInt(cert.size); out.write(cert); out.flush()
             }
-            val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
-            val cert = certFile.inputStream().use { CertificateFactory.getInstance("X.509").generateCertificate(it) }
-            return WatchAdb(key, cert)
+            if (!temp.renameTo(identity)) { temp.copyTo(identity, overwrite = true); temp.delete() }
+            old.deleteRecursively()
+            return read(identity) ?: error("This phone's key for the watch could not be kept")
+        }
+
+        /** Forgets this phone's key: the watch must be paired again with a new code. */
+        @Synchronized
+        fun forget(context: Context) {
+            File(context.noBackupFilesDir, "watch-adb").deleteRecursively(); File(context.filesDir, "watch-adb").deleteRecursively()
+        }
+
+        private fun read(identity: File): WatchAdb? = runCatching {
+            java.io.DataInputStream(identity.inputStream()).use { input ->
+                val key = ByteArray(input.readInt().also { require(it in 1..16_384) }).also(input::readFully)
+                val cert = ByteArray(input.readInt().also { require(it in 1..16_384) }).also(input::readFully)
+                build(key, cert)
+            }
+        }.getOrNull()
+
+        /** The client for a key and a certificate that belong together; anything else throws. */
+        private fun build(key: ByteArray, cert: ByteArray): WatchAdb {
+            val private = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(key)) as java.security.interfaces.RSAPrivateKey
+            val certificate = CertificateFactory.getInstance("X.509").generateCertificate(cert.inputStream())
+            require((certificate.publicKey as java.security.interfaces.RSAPublicKey).modulus == private.modulus) { "The key and its certificate do not match" }
+            return WatchAdb(private, certificate)
+        }
+
+        private fun generate(): Pair<ByteArray, ByteArray> {
+            val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }.generateKeyPair()
+            // A self-signed certificate, which is all ADB asks of a client: built with bcprov alone.
+            val name = X500Name("CN=GlucoPhone")
+            val now = System.currentTimeMillis()
+            val algorithm = AlgorithmIdentifier(PKCSObjectIdentifiers.sha256WithRSAEncryption, DERNull.INSTANCE)
+            val tbs = V3TBSCertificateGenerator().apply {
+                setSerialNumber(ASN1Integer(now)); setSignature(algorithm); setIssuer(name); setSubject(name)
+                setStartDate(Time(Date(now - 86_400_000L))); setEndDate(Time(Date(now + 30L * 365 * 86_400_000L)))
+                setSubjectPublicKeyInfo(SubjectPublicKeyInfo.getInstance(pair.public.encoded))
+            }.generateTBSCertificate()
+            val signature = Signature.getInstance("SHA256withRSA").run { initSign(pair.private); update(tbs.encoded); sign() }
+            val der = DERSequence(ASN1EncodableVector().apply { add(tbs); add(algorithm); add(DERBitString(signature)) }).encoded
+            return pair.private.encoded to der
         }
     }
 }
