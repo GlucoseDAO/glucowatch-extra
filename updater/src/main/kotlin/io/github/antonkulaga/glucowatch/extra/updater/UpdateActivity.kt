@@ -41,7 +41,8 @@ class UpdateActivity : Activity() {
         status = TextView(this).apply { textSize = 17f; setTextColor(Color.WHITE); setPadding(0, pad / 2, 0, pad / 2) }
         action = Button(this).apply { text = "Check for updates"; setOnClickListener { next() } }
         body.addView(status); body.addView(action)
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(body) })
+        // Clear of the status bar, as the app's own screens are.
+        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; addView(body) })
         // An update already running (this screen was turned or opened again) is shown, not started twice.
         if (UpdateOperation.busy) { status.text = UpdateOperation.status ?: "An update is in progress…"; action.isEnabled = false }
         else { UpdateOperation.status?.let { status.text = it; UpdateOperation.status = null }; check() }
