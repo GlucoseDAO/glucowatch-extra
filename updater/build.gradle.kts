@@ -26,4 +26,9 @@ kotlin {
 
 dependencies {
     implementation(project(":extras-api"))
+    // Install on watch: the copied ADB client (third_party/README.md) needs these, all from Maven Central or Google.
+    implementation("androidx.annotation:annotation:1.9.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // TLS 1.3 with keying-material export for ADB pairing, without the platform's hidden API.
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
 }

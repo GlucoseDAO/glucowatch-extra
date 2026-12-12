@@ -3,10 +3,14 @@
     <!-- Only the full build carries these; the F-Droid build has no installer permission at all. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <application>
         <!-- Says which build this APK is. The APK's signature covers it, so a downloaded update proves its channel. -->
         <meta-data android:name="io.github.antonkulaga.glucowatch.channel" android:value="full" />
         <activity android:name="io.github.antonkulaga.glucowatch.extra.updater.UpdateActivity" android:exported="false" />
+        <!-- Install on watch: ADB to the watch's Wireless debugging, on the same Wi-Fi; its address may be found over mDNS. -->
+        <activity android:name="io.github.antonkulaga.glucowatch.extra.updater.WatchInstallActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <receiver android:name="io.github.antonkulaga.glucowatch.extra.updater.InstallResult" android:exported="false" />
     </application>
 </manifest>

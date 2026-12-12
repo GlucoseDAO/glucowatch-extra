@@ -38,6 +38,9 @@ class GitHubUpdates : PhoneExtra {
         WatchPackages.chunk(context, name, versionCode, offset, length)
 
     override fun aboutEntries(activity: Activity) = listOf(
+        PhoneExtra.Entry("Install on watch", "Put the full watch app and the face on your watch from this phone, or update them.") {
+            it.startActivity(Intent(it, WatchInstallActivity::class.java))
+        },
         PhoneExtra.Entry("Check for updates", "Look for a newer full build on GitHub and install it.") {
             it.startActivity(Intent(it, UpdateActivity::class.java))
         })
