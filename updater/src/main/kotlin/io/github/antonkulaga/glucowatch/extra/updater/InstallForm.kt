@@ -26,11 +26,15 @@ internal object InstallForm {
         if (pin.isNotEmpty() && (pin.length != 6 || pin.any { !it.isDigit() })) return Missing(Field.CODE, "The pairing code has six digits.")
         if (connectPort.isNotBlank() && port(connectPort) == null) return Missing(Field.CONNECT_PORT, "A port is a number up to 65535.")
         if (pairPort.isNotBlank() && port(pairPort) == null) return Missing(Field.PAIR_PORT, "A port is a number up to 65535.")
-        val pairing = port(pairPort) ?: if (pin.isNotEmpty()) portInAddress else null
+        if (pin.isEmpty() && pairPort.isNotBlank())
+            return Missing(Field.CODE, "Type the pairing code shown with the pairing port, or clear the pairing port.")
+        // A port pasted with the address is the pairing port only when a code came without its own pairing port.
+        val pastedIsPairing = pin.isNotEmpty() && pairPort.isBlank()
+        val pairing = port(pairPort) ?: if (pastedIsPairing) portInAddress else null
         if (pin.isNotEmpty() && pairing == null)
             return Missing(Field.PAIR_PORT, "Type the pairing port: on Pair new device, the number after the colon under the code.")
-        // Without a code the watch is already paired, so a port pasted with the address is the debugging port.
-        val connecting = port(connectPort) ?: if (pin.isEmpty()) portInAddress else null
+        // Otherwise it is the debugging port, unless that field says another.
+        val connecting = port(connectPort) ?: if (!pastedIsPairing) portInAddress else null
         return Ready(host, pairing ?: 0, pin, connecting ?: 0)
     }
 
