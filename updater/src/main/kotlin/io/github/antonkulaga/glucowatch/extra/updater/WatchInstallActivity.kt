@@ -23,7 +23,9 @@ class WatchInstallActivity : Activity() {
     private lateinit var action: Button
     private lateinit var code: EditText
     private lateinit var address: EditText
+    private lateinit var pairPort: EditText
     private lateinit var connect: EditText
+    private lateinit var scroller: ScrollView
     @Volatile private var busy = false
     private val grey = Color.rgb(0x9A, 0xA3, 0xA8)
 
@@ -50,28 +52,62 @@ class WatchInstallActivity : Activity() {
         text("On the watch:", 16f, Color.WHITE)
         text("1. Settings › System › About › Versions: tap Software version 7 times, to turn on Developer options.", 16f, Color.WHITE)
         text("2. Settings › Developer options: turn on ADB debugging and Wireless debugging.", 16f, Color.WHITE)
-        text("3. Wireless debugging › Pair new device: the watch shows a six-digit code and an address with a port.", 16f, Color.WHITE)
+        text("3. Wireless debugging › Pair new device: the watch shows a six-digit code and, under it, IP address:port.", 16f, Color.WHITE)
+        watchReport = TextView(this).apply { textSize = 15f; setTextColor(Color.WHITE); setPadding(0, pad / 2, 0, pad / 3) }
+        body.addView(watchReport)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        code = field("Pairing code (six digits). Leave empty when the watch already lists this phone as paired.", "123456", InputType.TYPE_CLASS_NUMBER)
-        address = field("Address and port shown under the code", "192.168.1.42:37155", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        // The fields in the order the watch shows them: Pair new device first, then the main Wireless debugging screen.
+        text("From Pair new device (skip if this phone is already paired):", 15f, Color.WHITE)
+        code = field("Pairing code", "6 digits", InputType.TYPE_CLASS_NUMBER)
+        pairPort = field("Pairing port, after the colon", "e.g. 37155", InputType.TYPE_CLASS_NUMBER)
+        text("From the main Wireless debugging screen:", 15f, Color.WHITE)
+        address = field("IP address", "e.g. 192.168.1.42", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         address.setText(prefs.getString("host", ""))
-        connect = field("Port on the main Wireless debugging screen, under IP address & port (only if it is not found by itself)", "optional", InputType.TYPE_CLASS_NUMBER)
+        connect = field("Port, after the colon (optional)", "found by itself if empty", InputType.TYPE_CLASS_NUMBER)
         // A yes to removing a package is for the watch and the connection it was asked on: any edit withdraws it.
         val edited = object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { if (offered != null && !settingCode) withdraw() }
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         }
-        listOf(code, address, connect).forEach { it.addTextChangedListener(edited) }
+        listOf(code, pairPort, address, connect).forEach { it.addTextChangedListener(edited) }
         status = TextView(this).apply { textSize = 17f; setTextColor(Color.WHITE); setPadding(0, pad / 2, 0, pad / 2) }
         action = Button(this).apply { text = "Pair and install"; setOnClickListener { start() } }
         body.addView(action); body.addView(status)
         text("When it is done, turn Wireless debugging off again on the watch. Later updates come from this phone over " +
             "the paired link, with no debugging needed.", 14f)
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; addView(body) })
+        scroller = ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; addView(body) }
+        setContentView(scroller)
     }
 
-    private fun host(): String = address.text.toString().trim().let { it.substringBeforeLast(':', it).trim() }
+    private lateinit var watchReport: TextView
+
+    override fun onResume() { super.onResume(); refreshReport() }
+
+    private fun refreshReport() {
+        val state = WatchPackages.watchState(this)
+        val mine = packageManager.getPackageInfo(packageName, 0)
+        watchReport.text = InstallForm.watchLine(state?.first, state?.second ?: 0L, System.currentTimeMillis(),
+            mine.longVersionCode, mine.versionName.orEmpty())
+    }
+
+    /** A field that is missing or wrong: marked, focused and scrolled to, so the tap is never without an answer. */
+    private fun mark(missing: InstallForm.Missing) {
+        val field = when (missing.field) {
+            InstallForm.Field.CODE -> code
+            InstallForm.Field.ADDRESS -> address
+            InstallForm.Field.PAIR_PORT -> pairPort
+            InstallForm.Field.CONNECT_PORT -> connect
+        }
+        field.error = missing.message
+        status.text = "⚠ ${missing.message}"
+        field.requestFocus()
+        scroller.post { scroller.smoothScrollTo(0, (field.top - field.height * 2).coerceAtLeast(0)) }
+        field.announceForAccessibility(missing.message)
+    }
+
+    /** The result goes where the eye is: the line under the button is scrolled into view. */
+    private fun showStatus() = scroller.post { scroller.smoothScrollTo(0, (status.bottom - scroller.height + status.height / 2).coerceAtLeast(0)) }
 
     private fun withdraw() {
         offered = null; action.text = "Install"
@@ -80,14 +116,16 @@ class WatchInstallActivity : Activity() {
 
     private fun start() {
         if (busy) return
-        val hostPort = address.text.toString().trim()
-        val host = host()
-        val pairPort = hostPort.substringAfterLast(':', "").trim().toIntOrNull() ?: 0
-        val pin = code.text.toString().trim()
-        if (host.isEmpty()) { status.text = "Type the watch's address, as the watch shows it."; return }
-        if (pin.isNotEmpty() && (pin.length != 6 || pairPort == 0)) { status.text = "Type the six-digit code and the address with its port (after the colon)."; return }
+        listOf(code, pairPort, address, connect).forEach { it.error = null }
+        val form = when (val read = InstallForm.read(code.text.toString(), address.text.toString(), pairPort.text.toString(), connect.text.toString())) {
+            is InstallForm.Missing -> return mark(read)
+            is InstallForm.Ready -> read
+        }
+        val host = form.host
+        val pairPort = form.pairPort
+        val pin = form.pin
+        val connectPort = form.connectPort
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).apply()
-        val connectPort = connect.text.toString().trim().toIntOrNull() ?: 0
         // The yes is for the watch that refused the package: the same address and the port that run was connected to,
         // typed out (never looked up again), and no new pairing. It is used by this one run, whatever comes of it.
         val replace = offered?.takeIf { it.host == host && it.port == connectPort && connectPort > 0 && pin.isEmpty() }?.let { setOf(it.pkg) }.orEmpty()
@@ -95,21 +133,21 @@ class WatchInstallActivity : Activity() {
         setBusy(true)
         val context = applicationContext
         Thread {
-            val shown = { line: String -> runOnUiThread { status.text = line } }
+            val shown = { line: String -> runOnUiThread { status.text = line; showStatus() } }
             // A code works once: it leaves its field as soon as the watch has accepted it, whatever happens next.
-            val paired = { runOnUiThread { settingCode = true; code.setText(""); settingCode = false } }
+            val paired = { runOnUiThread { settingCode = true; code.setText(""); this.pairPort.setText(""); settingCode = false } }
             val result = runCatching {
                 val packages = WatchInstall.download(context, shown)
                 WatchInstall.install(context, packages, host, pairPort, pin, connectPort, replace, paired, shown)
             }
-            runOnUiThread { setBusy(false); show(result) }
+            runOnUiThread { setBusy(false); show(result); showStatus(); refreshReport() }
         }.start()
     }
 
     /** While a request runs nothing it was started with can be edited: what comes back is about exactly those values. */
     private fun setBusy(now: Boolean) {
         busy = now
-        listOf(action, code, address, connect).forEach { it.isEnabled = !now }
+        listOf(action, code, pairPort, address, connect).forEach { it.isEnabled = !now }
     }
 
     private fun show(result: Result<List<String>>) {
@@ -122,9 +160,10 @@ class WatchInstallActivity : Activity() {
             }
             is WatchInstall.PortNeeded -> {
                 status.text = (if (error.paired) "✓ Paired with the watch. " else "") +
-                    "One more number: on the watch, go back to the main Wireless debugging screen and type the port shown " +
-                    "under IP address & port into the field above (it differs from the pairing port). Then tap Install."
+                    "One more number: on the watch's main Wireless debugging screen, the port after the colon under IP " +
+                    "address & port. It differs from the pairing port. Then tap Install."
                 action.text = "Install"
+                connect.error = "Type this port"
                 connect.requestFocus()
                 getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(connect, 0)
             }

@@ -31,4 +31,5 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     // TLS 1.3 with keying-material export for ADB pairing, without the platform's hidden API.
     implementation("org.conscrypt:conscrypt-android:2.10.0")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.2.21")
 }
