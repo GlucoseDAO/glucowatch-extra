@@ -9,6 +9,9 @@ package io.github.antonkulaga.glucowatch.extra.updater
  */
 internal object InstallForm {
     enum class Field { CODE, ADDRESS, PAIR_PORT, CONNECT_PORT }
+    /** The watch packages the report names, as WatchPackages keeps them. */
+    const val APP = "io.github.antonkulaga.glucowatch"
+    const val FACE = "io.github.antonkulaga.glucowatch.watchface"
 
     sealed interface Reading
     data class Ready(val host: String, val pairPort: Int, val pin: String, val connectPort: Int) : Reading
@@ -58,6 +61,6 @@ internal object InstallForm {
             minutes < 48 * 60 -> "${minutes / 60} h ago"
             else -> "${minutes / (24 * 60)} days ago"
         }
-        return "On the watch, as it reported $age: ${state(WatchPackages.APP, "GlucoWatch")}, ${state(WatchPackages.FACE, "face")}."
+        return "On the watch, as it reported $age: ${state(APP, "GlucoWatch")}, ${state(FACE, "face")}."
     }
 }

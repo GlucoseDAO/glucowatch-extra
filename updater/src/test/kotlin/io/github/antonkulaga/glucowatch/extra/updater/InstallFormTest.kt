@@ -47,8 +47,8 @@ class InstallFormTest {
         val now = 1_000_000_000L
         assertTrue(InstallForm.watchLine(null, 0, now, 38, "0.1.33").startsWith("This phone has no report"))
         assertEquals("On the watch, as it reported 5 min ago: GlucoWatch older than 0.1.33, face not installed.",
-            InstallForm.watchLine(mapOf(WatchPackages.APP to 37L), now - 5 * 60_000L, now, 38, "0.1.33"))
+            InstallForm.watchLine(mapOf(InstallForm.APP to 37L), now - 5 * 60_000L, now, 38, "0.1.33"))
         assertEquals("On the watch, as it reported 3 h ago: GlucoWatch 0.1.33, face 0.1.33.",
-            InstallForm.watchLine(mapOf(WatchPackages.APP to 38L, WatchPackages.FACE to 38L), now - 3 * 3_600_000L, now, 38, "0.1.33"))
+            InstallForm.watchLine(mapOf(InstallForm.APP to 38L, InstallForm.FACE to 38L), now - 3 * 3_600_000L, now, 38, "0.1.33"))
     }
 }
