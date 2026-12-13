@@ -47,6 +47,7 @@ internal object DirectUpdates {
     }
 
     private const val TAG = "GlucoWatchDirect"
+    internal const val PERMISSION = "Allow GlucoWatch to install updates, then tap Install update again."
     const val API = "https://api.github.com/repos/GlucoseDAO/glucowatch/releases/latest"
 
     @Volatile var state: State = State.Idle
@@ -191,7 +192,9 @@ internal object DirectUpdates {
         val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_META_DATA)
             ?: return "The download is not an app" to 0L
         val own = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        val installed = runCatching { pm.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0L)
+        // Read now, not when the release was checked: a face removed meanwhile is not put back by an update.
+        val installed = runCatching { pm.getPackageInfo(packageName, 0).longVersionCode }.getOrNull()
+            ?: return "${if (packageName == WatchUpdates.FACE) "The face" else "The app"} is no longer installed. Check for updates again." to 0L
         val problem = when {
             info.packageName != packageName -> "The download is another app (${info.packageName})"
             info.versionName != version -> "The download is version ${info.versionName}, not $version"
@@ -236,13 +239,16 @@ internal object DirectUpdates {
                     button.text = "Download"; button.isEnabled = false
                 }
                 is State.Ready -> {
-                    title.text = "Ready to install"; line.text = note ?: now.description
+                    // What would be installed is always on screen; a note stands under it, never instead of it. The
+                    // permission's note goes once the permission is there.
+                    if (note == PERMISSION && activity.packageManager.canRequestPackageInstalls()) note = null
+                    title.text = "Ready to install"; line.text = listOfNotNull(now.description, note).joinToString("\n")
                     button.text = "Install update"
                     button.setOnClickListener {
                         note = when (val outcome = WatchInstaller.install(activity, Source.DIRECT, now.keys)) {
                             WatchInstaller.Outcome.Asked -> "Android asks you to confirm."
-                            WatchInstaller.Outcome.NeedsPermission -> "Allow GlucoWatch to install updates, then tap Install update again."
-                            is WatchInstaller.Outcome.Changed -> if (outcome.now.isEmpty()) "That download is gone. Check for updates again." else "The download changed. Tap Install update for what is shown now."
+                            WatchInstaller.Outcome.NeedsPermission -> PERMISSION
+                            is WatchInstaller.Outcome.Changed -> if (outcome.now.isEmpty()) "That update can no longer be installed as it was. Check for updates again." else "The update changed. Tap Install update for what is shown now."
                             is WatchInstaller.Outcome.Failed -> "The update could not start: ${outcome.reason}. Nothing was changed."
                         }
                         draw()

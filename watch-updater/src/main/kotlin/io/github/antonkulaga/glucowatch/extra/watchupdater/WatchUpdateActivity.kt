@@ -40,13 +40,13 @@ class WatchUpdateActivity : Activity() {
 
     private fun show() {
         val ready = WatchUpdates.ready(this, Source.PHONE)
+        // The button is held to exactly the packages named on screen now; a note stands under them, never instead.
         shown = WatchUpdates.keys(ready)
-        val said = note; note = null
-        status.text = when {
-            said != null -> said
-            ready.isEmpty() -> "No update from your phone is waiting."
-            else -> "Your phone sent ${WatchInstaller.describe(this, ready)}. Install it now; your phone updates after."
-        }
+        if (note == DirectUpdates.PERMISSION && (ready.isEmpty() || packageManager.canRequestPackageInstalls())) note = null
+        val what = if (ready.isEmpty()) "No update from your phone is waiting."
+            else "Your phone sent ${WatchInstaller.describe(this, ready)}. Install it now; your phone updates after."
+        status.text = listOfNotNull(what, note).joinToString("\n\n")
+        if (ready.isEmpty()) note = null
         install.isEnabled = ready.isNotEmpty()
     }
 
@@ -57,11 +57,12 @@ class WatchUpdateActivity : Activity() {
                 getSystemService(NotificationManager::class.java).cancel(WatchUpdates.NOTIFICATION)
             }
             // The permission page comes to the front; this line is what the person finds on coming back.
-            WatchInstaller.Outcome.NeedsPermission -> note = "Allow GlucoWatch to install updates, then tap Install update again."
+            WatchInstaller.Outcome.NeedsPermission -> { note = DirectUpdates.PERMISSION; show() }
             is WatchInstaller.Outcome.Changed -> {
-                note = if (outcome.now.isEmpty()) "That update is no longer offered. Your phone offers one again at its next sync."
-                    else "The update changed since this screen opened. It is now ${WatchInstaller.describe(this, outcome.now)}. Tap Install update for it."
+                note = if (outcome.now.isEmpty()) "That update can no longer be installed as it was. Your phone offers one again at its next sync."
+                    else "The update changed since this screen opened. Tap Install update for what is shown now."
                 show()
+                if (outcome.now.isEmpty()) status.text = "That update can no longer be installed as it was. Your phone offers one again at its next sync."
             }
             is WatchInstaller.Outcome.Failed -> status.text = "The update could not start: ${outcome.reason}. Nothing was changed."
         }

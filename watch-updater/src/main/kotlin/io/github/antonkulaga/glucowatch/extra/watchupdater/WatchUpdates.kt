@@ -43,7 +43,8 @@ class WatchUpdates : WatchExtra {
         val listed = phone.files(installed)
         // One release at a time: an offer mixing version codes is not taken (the phone publishes a release whole).
         if (listed.map { it.versionCode }.distinct().size > 1) { android.util.Log.w(TAG, "The phone offers mixed versions; not taken"); clearStage(context); return }
-        val offered = listed.filter { it.name in PACKAGES && it.versionCode > (installed[it.name] ?: 0L) }
+        // Only for a package this watch has: a face that is not installed is not taken, whatever the phone lists.
+        val offered = listed.filter { it.name in PACKAGES && it.versionCode > (installed[it.name] ?: Long.MAX_VALUE) }
         android.util.Log.i(TAG, "The phone offers ${listed.map { "${it.name} ${it.versionCode}" }}; this watch runs $installed")
         val wanted = offered.map { "${it.name}-${it.versionCode}" }.toSet()
         // A staged set that is not exactly this offer is withdrawn first, and anything not part of the offer goes.
@@ -167,7 +168,9 @@ class WatchUpdates : WatchExtra {
             val ok = files.all { f ->
                 val name = f.name.removeSuffix(".apk").substringBeforeLast('-')
                 val code = f.name.removeSuffix(".apk").substringAfterLast('-').toLongOrNull() ?: return@all false
-                val installed = runCatching { pm.getPackageInfo(name, 0).longVersionCode }.getOrDefault(0L)
+                // An update only ever replaces what is installed: a package that is gone (a face the wearer removed
+                // since the set was staged) or cannot be read ends the whole set; it is never installed anew.
+                val installed = runCatching { pm.getPackageInfo(name, 0).longVersionCode }.getOrNull() ?: return@all false
                 val info = if (f.isFile) pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES) else null
                 val own = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
                 info != null && info.packageName == name && info.longVersionCode == code && code > installed &&
