@@ -53,7 +53,7 @@ class WatchUpdateActivity : Activity() {
     private fun install() {
         when (val outcome = WatchInstaller.install(this, Source.PHONE, shown)) {
             WatchInstaller.Outcome.Asked -> {
-                status.text = "Android asks you to confirm."
+                status.text = if (shown.size > 1) "Android asks you to confirm, once for the app and once for the face." else "Android asks you to confirm."
                 getSystemService(NotificationManager::class.java).cancel(WatchUpdates.NOTIFICATION)
             }
             // The permission page comes to the front; this line is what the person finds on coming back.

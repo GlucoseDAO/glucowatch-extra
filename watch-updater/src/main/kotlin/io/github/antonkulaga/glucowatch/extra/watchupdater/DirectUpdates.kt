@@ -246,7 +246,7 @@ internal object DirectUpdates {
                     button.text = "Install update"
                     button.setOnClickListener {
                         note = when (val outcome = WatchInstaller.install(activity, Source.DIRECT, now.keys)) {
-                            WatchInstaller.Outcome.Asked -> "Android asks you to confirm."
+                            WatchInstaller.Outcome.Asked -> if (now.keys.size > 1) "Android asks you to confirm, once for the app and once for the face." else "Android asks you to confirm."
                             WatchInstaller.Outcome.NeedsPermission -> PERMISSION
                             is WatchInstaller.Outcome.Changed -> if (outcome.now.isEmpty()) "That update can no longer be installed as it was. Check for updates again." else "The update changed. Tap Install update for what is shown now."
                             is WatchInstaller.Outcome.Failed -> "The update could not start: ${outcome.reason}. Nothing was changed."
