@@ -26,6 +26,15 @@ class InstallFormTest {
         assertEquals(Ready("192.168.1.42", 0, "", 0), InstallForm.read("", "192.168.1.42", "", ""))
     }
 
+    @Test fun `with its own pairing port, a port pasted with the address is the debugging port`() {
+        assertEquals(Ready("192.0.2.2", 41111, "123456", 42222), InstallForm.read("123456", "192.0.2.2:42222", "41111", ""))
+        assertEquals(Ready("192.0.2.2", 41111, "123456", 43333), InstallForm.read("123456", "192.0.2.2:42222", "41111", "43333"))
+    }
+
+    @Test fun `a pairing port without a code names the code`() {
+        assertEquals(Field.CODE, (InstallForm.read("", "192.0.2.2", "41111", "") as Missing).field)
+    }
+
     @Test fun `each wrong field is named`() {
         assertEquals(Field.ADDRESS, (InstallForm.read("123456", "", "1", "") as Missing).field)
         assertEquals(Field.CODE, (InstallForm.read("12345", "10.0.0.2", "37155", "") as Missing).field)
