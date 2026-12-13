@@ -14,9 +14,16 @@ class WatchInstallResult : BroadcastReceiver() {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PackageInstaller.STATUS_SUCCESS -> { WatchUpdates.clearStage(context); WatchUpdates.dir(context).listFiles()?.forEach { it.delete() } }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Toast.makeText(context, "Update cancelled. It is offered again at the next sync.", Toast.LENGTH_LONG).show()
+            // Only the route whose set was installed is cleared: a download from GitHub and the phone's offer keep apart.
+            PackageInstaller.STATUS_SUCCESS -> {
+                val source = runCatching { WatchUpdates.Companion.Source.valueOf(intent.getStringExtra(SOURCE) ?: "") }.getOrDefault(WatchUpdates.Companion.Source.PHONE)
+                WatchUpdates.forget(context, source)
+                DirectUpdates.installed()
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Toast.makeText(context, "Update cancelled. It stays ready to install.", Toast.LENGTH_LONG).show()
             else -> Toast.makeText(context, "The update failed: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}", Toast.LENGTH_LONG).show()
         }
     }
+
+    companion object { const val SOURCE = "source" }
 }

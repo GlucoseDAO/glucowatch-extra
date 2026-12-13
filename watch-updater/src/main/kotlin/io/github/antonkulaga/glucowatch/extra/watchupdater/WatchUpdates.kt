@@ -23,7 +23,9 @@ import java.security.MessageDigest
  * once the watch reports the new versions. Nothing is installed without Android's own confirmation on the watch.
  */
 class WatchUpdates : WatchExtra {
-    override val label = "updates from the phone"
+    override val label = "updates from the phone or GitHub"
+
+    override fun infoPanel(activity: android.app.Activity): android.view.View = DirectUpdates.panel(activity)
 
     override fun afterSync(context: Context, phone: PhoneFiles) {
         // One transfer at a time: two syncs close together must not write the same part file.
@@ -51,7 +53,7 @@ class WatchUpdates : WatchExtra {
         val ready = offered.map { file -> fetch(context, phone, file) ?: return }
         // Every package is here and checked: only then is the set staged and offered, the watch app first, then the face.
         ready.forEach { (file, apk) -> problem(context, apk, file)?.let { failed(context, it); return } }
-        File(dir(context), STAGE).writeText(wanted.sorted().joinToString("\n"))
+        stage(context, Source.PHONE, wanted)
         notifyReady(context, offered.maxOf { it.versionCode })
     }
 
@@ -124,25 +126,43 @@ class WatchUpdates : WatchExtra {
         private const val STAGE = "staged.txt"
         private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        internal fun dir(context: Context) = File(context.cacheDir, "updates").apply { mkdirs() }
+        /**
+         * Where an update's files wait, one folder per route, so the phone's offer and a download from GitHub never
+         * share a part file, a staged set or a cleanup: each route removes only what is its own.
+         */
+        enum class Source(val folder: String) { PHONE("updates"), DIRECT("updates-direct") }
+
+        internal fun dir(context: Context, source: Source = Source.PHONE) = File(context.cacheDir, source.folder).apply { mkdirs() }
 
         /** The staged set ("package-versionCode" each), written only once every package of one offer passed its checks. */
-        private fun staged(context: Context): Set<String> =
-            File(dir(context), STAGE).takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }?.toSet().orEmpty()
+        internal fun staged(context: Context, source: Source = Source.PHONE): Set<String> =
+            File(dir(context, source), STAGE).takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }?.toSet().orEmpty()
 
-        internal fun clearStage(context: Context) {
-            File(dir(context), STAGE).delete()
-            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        internal fun stage(context: Context, source: Source, keys: Collection<String>) =
+            File(dir(context, source), STAGE).writeText(keys.sorted().joinToString("\n"))
+
+        internal fun clearStage(context: Context, source: Source = Source.PHONE) {
+            File(dir(context, source), STAGE).delete()
+            if (source == Source.PHONE) context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
         }
+
+        /** Everything of one route goes: its staged set and its files. The other route's are not touched. */
+        internal fun forget(context: Context, source: Source) {
+            clearStage(context, source)
+            dir(context, source).listFiles()?.forEach { it.delete() }
+        }
+
+        /** "package-versionCode" of each file, as the staged set names them: what a screen showed and a tap is held to. */
+        internal fun keys(files: List<File>): List<String> = files.map { it.name.removeSuffix(".apk") }
 
         /**
          * The staged packages, the watch app before the face; empty unless every package of the staged set is here,
          * still newer than what is installed, and still passes its checks. Read again at the tap.
          */
-        internal fun ready(context: Context): List<File> {
-            val set = staged(context)
+        internal fun ready(context: Context, source: Source = Source.PHONE): List<File> {
+            val set = staged(context, source)
             if (set.isEmpty()) return emptyList()
-            val files = set.map { File(dir(context), "$it.apk") }
+            val files = set.map { File(dir(context, source), "$it.apk") }
             val pm = context.packageManager
             val ok = files.all { f ->
                 val name = f.name.removeSuffix(".apk").substringBeforeLast('-')
@@ -153,7 +173,7 @@ class WatchUpdates : WatchExtra {
                 info != null && info.packageName == name && info.longVersionCode == code && code > installed &&
                     signers(info).isNotEmpty() && signers(info) == signers(own)
             }
-            if (!ok) { clearStage(context); return emptyList() }
+            if (!ok) { clearStage(context, source); return emptyList() }
             return files.sortedBy { if (it.name.startsWith("$FACE-")) 1 else 0 }
         }
 
@@ -163,7 +183,7 @@ class WatchUpdates : WatchExtra {
             return chain.orEmpty().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }.toSet()
         }
 
-        private fun digest(file: File): ByteArray = MessageDigest.getInstance("SHA-256").let { md ->
+        internal fun digest(file: File): ByteArray = MessageDigest.getInstance("SHA-256").let { md ->
             file.inputStream().use { input -> val b = ByteArray(64 * 1024); while (true) { val n = input.read(b); if (n < 0) break; md.update(b, 0, n) } }
             md.digest()
         }
