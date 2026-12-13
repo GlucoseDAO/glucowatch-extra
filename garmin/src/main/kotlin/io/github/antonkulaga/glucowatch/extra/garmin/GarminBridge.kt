@@ -145,6 +145,10 @@ class GarminBridge : PhoneExtra {
 
         private fun listen(context: Context, sdk: ConnectIQ, device: IQDevice) {
             for (app in apps) listen(context, sdk, device, app)
+            // The library's simulator link (TETHERED) hands every incoming message over under an empty application
+            // id, whichever program the simulator runs (AdbDataHandler, SDK 2.4.0), so no listener registered under a
+            // real id is ever called there. A debug build on that link listens under the empty id too.
+            if (tethered(context)) listen(context, sdk, device, IQApp(""))
         }
 
         private fun listen(context: Context, sdk: ConnectIQ, device: IQDevice, app: IQApp) {
@@ -152,7 +156,7 @@ class GarminBridge : PhoneExtra {
             if (!listening.add(key)) return
             runCatching {
                 sdk.registerForAppEvents(device, app) { _, _, messages, _ ->
-                    Log.i(TAG, "From ${device.friendlyName}, app ${app.applicationId}: ${messages?.size} message(s)")
+                    Log.i(TAG, "From ${device.friendlyName}, app ${app.applicationId.ifEmpty { "SIMULATOR" }}: ${messages?.size} message(s)")
                     messages.orEmpty().forEach { received -> runCatching {
                         val text = fromIq(received).toString()
                         val before = state(context)
