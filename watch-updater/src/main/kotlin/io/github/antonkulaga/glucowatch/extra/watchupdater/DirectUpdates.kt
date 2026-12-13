@@ -47,7 +47,7 @@ internal object DirectUpdates {
     }
 
     private const val TAG = "GlucoWatchDirect"
-    internal const val PERMISSION = "Allow GlucoWatch to install updates, then tap Install update again."
+    internal const val PERMISSION = "Allow installs for GlucoWatch, then tap again."
     const val API = "https://api.github.com/repos/GlucoseDAO/glucowatch/releases/latest"
 
     @Volatile var state: State = State.Idle
