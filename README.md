@@ -25,8 +25,9 @@ watch app needs a copy on the build machine. The module reads it from, in order:
 2. the environment variable `SAMSUNG_SENSOR_AAR`,
 3. `samsung-sensor/libs/samsung-health-sensor-api-1.4.1.aar` (the folder is gitignored).
 
-Without it the full build stops with a message naming these three places. The free build does not include this
-module and needs nothing.
+GlucoWatch's settings include this module only when one of them holds the file. Without it the full build still
+succeeds, with a Gradle warning naming the three places, and has no night beats: the watch then shows no Night beats
+setting. The free build never includes this module. Give the property or variable as an absolute path.
 
 On the watch, the SDK works only with Samsung's Health Platform: an app whose package and signing key Samsung has not
 registered gets `SDK_POLICY_ERROR` unless the platform's developer mode is on (watch Settings, Apps, Health Platform or

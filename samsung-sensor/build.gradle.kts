@@ -4,14 +4,16 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // Galaxy watch. Built inside glucowatch's build as :extra-samsung-sensor, on glucowatch's :extras-api seams.
 //
 // Samsung's SDK is not on any Maven repository and its licence does not let us redistribute it: it is never committed
-// here. The build reads the owner's copy of samsung-health-sensor-api-1.4.1.aar from, in order, the Gradle property
-// samsungSensorAar, the environment variable SAMSUNG_SENSOR_AAR, or this module's gitignored libs/ folder.
+// here. glucowatch's settings look for the owner's copy of samsung-health-sensor-api-1.4.1.aar in, in order, the Gradle
+// property samsungSensorAar, the environment variable SAMSUNG_SENSOR_AAR, or this module's gitignored libs/ folder,
+// include this module only when they find it, and hand the path on; without it the full build has no night beats.
 plugins {
     id("com.android.library")
 }
 
 val sdkName = "samsung-health-sensor-api-1.4.1.aar"
-val sdk: File = (providers.gradleProperty("samsungSensorAar").orNull ?: System.getenv("SAMSUNG_SENSOR_AAR"))
+val found = gradle.extensions.extraProperties.let { if (it.has("samsungSensorAar")) it.get("samsungSensorAar") as String else null }
+val sdk: File = (found ?: providers.gradleProperty("samsungSensorAar").orNull ?: System.getenv("SAMSUNG_SENSOR_AAR"))
     ?.takeIf { it.isNotBlank() }?.let(::file) ?: file("libs/$sdkName")
 if (!sdk.isFile) throw GradleException(
     "The full watch app needs Samsung's Health Sensor SDK, which is not in this repository: put $sdkName in " +
