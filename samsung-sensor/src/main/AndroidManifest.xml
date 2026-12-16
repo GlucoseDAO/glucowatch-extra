@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only the full watch app records at night (glucowatch D43). The app already declares BODY_SENSORS (to API 35),
+         health.READ_HEART_RATE (API 36) and USE_EXACT_ALARM. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <!-- The recording is started by an alarm at 22:00 with the screen off: heart rate in the background. -->
+    <uses-permission
+        android:name="android.permission.BODY_SENSORS_BACKGROUND"
+        android:maxSdkVersion="35" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <!-- From the SDK's own manifest: it binds to Samsung's Health Platform and may open the Galaxy Store for it. -->
+    <queries>
+        <package android:name="com.samsung.android.service.health" />
+        <package android:name="com.sec.android.app.samsungapps" />
+    </queries>
+    <application>
+        <service
+            android:name="io.github.antonkulaga.glucowatch.extra.samsungsensor.NightBeatsService"
+            android:exported="false"
+            android:foregroundServiceType="health" />
+        <receiver
+            android:name="io.github.antonkulaga.glucowatch.extra.samsungsensor.NightBeatsAlarm"
+            android:exported="false" />
+    </application>
+</manifest>
