@@ -85,15 +85,21 @@ class UpdateActivity : Activity() {
         val context = applicationContext
         Thread {
             val problem = try {
-                fetch(r.phoneApk()!!, file)
+                // The phone app and both watch packages are one download to the person, so they share one count.
+                val watch = WatchPackages.assets(r)
+                val progress = PackageProgress("GlucoWatch ${r.version}", (listOf(r.phoneApk()!!) + watch.values.filterNotNull()).map { r.sizes[it] }) { line ->
+                    UpdateOperation.status = line
+                    runOnUiThread { status.text = UpdateOperation.status }
+                }
+                fetch(r.phoneApk()!!, file, progress)
                 Verify.problem(this, file) ?: run {
                     // The watch packages of the same release, checked and kept for the paired watch to take first.
                     val code = packageManager.getPackageArchiveInfo(file.path, 0)!!.longVersionCode
                     WatchPackages.begin(context)
-                    WatchPackages.assets(r).entries.firstNotNullOfOrNull { (name, url) ->
+                    watch.entries.firstNotNullOfOrNull { (name, url) ->
                         if (url == null) null else {
                             val part = File(cacheDir, "watch-$name.apk")
-                            fetch(url, part)
+                            fetch(url, part, progress)
                             WatchPackages.keep(context, name, part, code).also { part.delete() }
                         }
                     }.also { if (it == null) WatchPackages.publish(context) else WatchPackages.discard(context) }
@@ -157,7 +163,7 @@ class UpdateActivity : Activity() {
         }
     }
 
-    private fun fetch(url: String, into: File) {
+    private fun fetch(url: String, into: File, progress: PackageProgress) {
         require(test || url.startsWith("https://")) { "an insecure address" }
         var address = url
         repeat(5) {
@@ -170,19 +176,15 @@ class UpdateActivity : Activity() {
                     200 -> {
                         val total = c.contentLengthLong
                         c.inputStream.use { input -> into.outputStream().use { out ->
-                            val buffer = ByteArray(64 * 1024); var done = 0L; var shown = -1L
+                            val buffer = ByteArray(64 * 1024); var done = 0L
                             while (true) {
                                 val n = input.read(buffer); if (n < 0) break
                                 out.write(buffer, 0, n); done += n
-                                val percent = if (total > 0) done * 100 / total else -1
-                                if (percent != shown) {
-                                    shown = percent
-                                    UpdateOperation.status = if (percent >= 0) "Downloading… $percent %" else "Downloading… ${done / 1_000_000} MB"
-                                    runOnUiThread { status.text = UpdateOperation.status }
-                                }
+                                progress.at(done)
                             }
                         } }
                         if (total > 0 && into.length() != total) error("the download was cut off")
+                        progress.next()
                         return
                     }
                     else -> error("GitHub answered ${c.responseCode}")

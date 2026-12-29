@@ -48,10 +48,17 @@ internal object WatchInstall {
         val list = json.getJSONArray("assets")
         val assets = (0 until list.length()).associate { i -> list.getJSONObject(i).let { it.getString("name") to it.getString("browser_download_url") } }
         val app = File(context.cacheDir, "install-watch-app.apk"); val face = File(context.cacheDir, "install-watch-face.apk")
+        val sizes = Release.sizes(list)
+        // Both packages are one download to the person, with one count.
+        val count = PackageProgress("GlucoWatch $version for the watch", listOf("glucowatch-full-$version.apk", "glucowatch-watchface-$version.apk").map { sizes[assets[it]] }, progress)
         for ((name, file, pkg) in listOf(Triple("glucowatch-full-$version.apk", app, WATCH_PKG), Triple("glucowatch-watchface-$version.apk", face, FACE_PKG))) {
             val url = assets[name] ?: error("GlucoWatch $version has no $name")
-            progress("Downloading $name…")
-            get(url, test).let { c -> try { c.inputStream.use { input -> file.outputStream().use { input.copyTo(it, 64 * 1024) } } } finally { c.disconnect() } }
+            count.at(0)
+            get(url, test).let { c -> try { c.inputStream.use { input -> file.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024); var done = 0L
+                while (true) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n); done += n; count.at(done) }
+            } } } finally { c.disconnect() } }
+            count.next()
             check(context, file, pkg)?.let { file.delete(); error(it) }
         }
         return Packages(version, app, face)
